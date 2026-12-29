@@ -1,0 +1,8 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 256 256">
+  <!-- A block with a hole: the first model that people write. -->
+  <rect x="8" y="8" width="240" height="240" rx="52" fill="#12303f"/>
+  <path d="M128 44 206 86 128 128 50 86Z" fill="#8fd3f4"/>
+  <path d="M50 86 128 128V214L50 172Z" fill="#3a9bc9"/>
+  <path d="M206 86 128 128V214L206 172Z" fill="#1f6f97"/>
+  <ellipse cx="128" cy="86" rx="33" ry="17.500" fill="#12303f"/>
+</svg>

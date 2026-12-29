@@ -3,9 +3,10 @@
 //! ---
 //! architecture: [ARCH-WINDOW-01, ARCH-EXPLORER-01]
 
-use super::Action;
+use super::{Action, icon_text};
 use crate::explorer::{Folder, Model};
 use eframe::egui::{self, RichText};
+use egui_phosphor::regular as icons;
 use std::path::{Path, PathBuf};
 
 pub struct Explorer<'a> {
@@ -26,11 +27,18 @@ impl Explorer<'_> {
         ui.add_space(4.0);
         let Some(folder) = self.folder else {
             ui.label("Open a folder to see the CBF models in it.");
-            return ui.button("Choose a folder…").clicked().then_some(Action::ChooseFolder);
+            return ui
+                .button(icon_text(icons::FOLDER_OPEN, "Choose a folder…"))
+                .clicked()
+                .then_some(Action::ChooseFolder);
         };
         let mut action = None;
         ui.horizontal(|ui| {
-            if ui.button("Refresh").on_hover_text("Look for models again").clicked() {
+            if ui
+                .button(icons::ARROWS_CLOCKWISE)
+                .on_hover_text("Look for models again")
+                .clicked()
+            {
                 action = Some(Action::ScanFolder);
             }
             let name = folder.file_name().unwrap_or(folder.as_os_str());
@@ -64,7 +72,8 @@ impl Explorer<'_> {
         action: &mut Option<Action>,
     ) {
         for inside in &folder.folders {
-            egui::CollapsingHeader::new(&inside.name)
+            egui::CollapsingHeader::new(icon_text(icons::FOLDER, &inside.name))
+                .id_salt(&inside.name)
                 .default_open(true)
                 .open(open.then_some(true))
                 .show(ui, |ui| self.show_folder(ui, inside, open, action));
@@ -78,7 +87,8 @@ impl Explorer<'_> {
 
     fn show_model(&self, ui: &mut egui::Ui, model: &Model) -> bool {
         let is_active = self.active.as_ref() == Some(&model.path);
-        let line = ui.add(egui::Button::selectable(is_active, &model.title));
+        let title = icon_text(icons::CUBE, &model.title);
+        let line = ui.add(egui::Button::selectable(is_active, title));
         line.on_hover_text(model.path.display().to_string()).clicked()
     }
 }
