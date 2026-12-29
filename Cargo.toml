@@ -1,6 +1,6 @@
 [package]
 name = "cbf-remote"
-version = "0.4.1"
+version = "0.5.1"
 description = "Write CBF models and see them in SolidCraft or MitCAD."
 edition = "2024"
 license = "MIT"
@@ -16,9 +16,10 @@ path = "src/main.rs"
 test = false
 
 [dependencies]
+# Without `clipboard`, copying works inside the window only, and nothing tells the user.
 # The tests need `accesskit`. Without it here, they would use another build of the window than
 # the program itself, and everything around it would compile twice.
-eframe = { version = "0.38.1", default-features = false, features = ["accesskit", "default_fonts", "glow", "persistence", "system_fonts", "wayland", "x11"] }
+eframe = { version = "0.38.1", default-features = false, features = ["accesskit", "clipboard", "default_fonts", "glow", "persistence", "system_fonts", "wayland", "x11"] }
 egui-phosphor = "0.15"
 egui_extras = "0.38.1"
 rfd = "0.17"
