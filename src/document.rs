@@ -5,6 +5,7 @@
 
 use crate::cad::{Built, Program};
 use crate::model::Report;
+use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 use std::{fs, io};
 
@@ -114,6 +115,15 @@ impl Documents {
         self.all.iter().any(Document::is_changed)
     }
 
+    /// Return the text of every file that is not saved yet. A new file has no place yet, so
+    /// nothing can import it.
+    pub fn unsaved(&self) -> BTreeMap<PathBuf, String> {
+        let changed = self.all.iter().filter(|document| document.is_changed());
+        changed
+            .filter_map(|document| Some((document.path.clone()?, document.text.clone())))
+            .collect()
+    }
+
     pub fn add_new(&mut self) {
         self.add(None, NEW_MODEL.into(), false);
     }
@@ -216,6 +226,16 @@ mod tests {
         assert_eq!(documents.active, 1);
         documents.open(path).unwrap();
         assert_eq!((documents.active, documents.all.len()), (0, 2));
+    }
+
+    /// When every model file is called `model.py`, the tabs must still differ.
+    #[test]
+    fn a_title_says_which_model_it_is() {
+        let (_folder, path, mut documents) = opened("a");
+        let document = documents.active().unwrap();
+        assert_eq!(document.title(), "plate.py");
+        document.save(path.with_file_name("model.py")).unwrap();
+        assert!(document.title().ends_with("/model.py"));
     }
 
     /// Closing a tab must keep the same file in front, or show its neighbour when the file

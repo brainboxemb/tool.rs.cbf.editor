@@ -7,8 +7,8 @@ proven_by: [src/explorer.rs, tests/all/window.rs]
 
 # The explorer shows models, not files
 
-**Problem.** A folder with models also has tests, tools and pictures. In the catalog, every
-model file has the same name: `model.py`.
+**Problem.** A folder with models also has tests, tools and pictures. A file name such as
+`mft_top.py` says less than a title.
 
 **Choice.** The explorer shows only model files, by their title.
 

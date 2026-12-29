@@ -19,7 +19,11 @@ another Python on the computer can get in the way.
 - CBF compares file names to know which code is its own. So its files get names in a folder
   that does not exist, `/cbf-remote`.
 
-**Limits.** A model can use CBF and the standard library, and no other packages. RustPython is
+**Other models.** A model can import another one by its file name. CBF looks beside the model, and then
+in the folder that is open in the explorer. So there is nothing to set here.
+[How CBF does this](https://github.com/brainboxemb/lib.py.cad.cbf/blob/main/docs/architecture/importing.md).
+
+**Limits.** A model can use CBF, the standard library and other models, and no other packages. RustPython is
 slower than the usual Python. For a model that does not matter: starting takes less than a
 second, and the CAD program does the work.
 
