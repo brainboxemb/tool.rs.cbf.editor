@@ -1,0 +1,30 @@
+# Check the style and run the tests. `docs/architecture/build.md` explains how this stays fast.
+#
+# The tests in `tests/all/open_program.rs` need a real CAD program, so they do nothing here.
+name: Check
+
+on:
+  push:
+    # Pull requests can use the compiled libraries that `main` stored, but not each other's.
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  linux:
+    name: Style and tests
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          submodules: true
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
+      - run: cargo fmt --check
+      - run: cargo clippy --locked --all-targets -- -D warnings
+      - run: cargo test --locked

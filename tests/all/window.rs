@@ -1,0 +1,150 @@
+//! Use the window as a user does, by its texts and buttons, without a screen.
+//!
+//! ---
+//! architecture: [ARCH-WINDOW-01, ARCH-EXPLORER-01, ARCH-FILES-01]
+
+use crate::pretend::Pretend;
+use cbf_remote::window::Window;
+use eframe::egui::accesskit::Role;
+use egui_kittest::Harness;
+use egui_kittest::kittest::{Queryable, by};
+use std::fs;
+use std::path::PathBuf;
+use std::time::{Duration, Instant};
+
+const HOOK: &str = "\"\"\"A hook.\n\n---\ntitle: Wall hook\n\"\"\"\nfrom cbf import Box\nmodel = Box(20, 30, 40)\n";
+const KNOB: &str = "\"\"\"A knob.\n\n---\ntitle: Star knob\n\"\"\"\nfrom cbf import Box\nmodel = Box(-1, 3, 4)\n";
+
+struct Screen {
+    harness: Harness<'static, Window>,
+    folder: tempfile::TempDir,
+}
+
+impl Screen {
+    /// Open the window on a folder with two models.
+    fn new() -> Self {
+        let folder = tempfile::tempdir().unwrap();
+        for (name, text) in [("hook", HOOK), ("knob", KNOB)] {
+            fs::create_dir(folder.path().join(name)).unwrap();
+            fs::write(folder.path().join(name).join("model.py"), text).unwrap();
+        }
+        let path = folder.path().to_owned();
+        let harness =
+            Harness::builder().with_size([1000.0, 700.0]).build_eframe(move |context| {
+                let cad = Pretend::default();
+                let start = Box::new(move |job, ready: Box<dyn FnOnce() + Send>| {
+                    cad.start(job, ready)
+                });
+                let mut window = Window::new(context, start);
+                window.show_folder(path, &context.egui_ctx);
+                window
+            });
+        let mut screen = Self { harness, folder };
+        screen.wait_for("Star knob");
+        screen
+    }
+
+    /// Other threads do the slow work, so give them time.
+    fn wait_for(&mut self, text: &str) {
+        let start = Instant::now();
+        while !self.shows(text) {
+            assert!(start.elapsed() < Duration::from_secs(10), "no {text:?}");
+            std::thread::sleep(Duration::from_millis(20));
+            self.harness.step();
+        }
+    }
+
+    fn click(&mut self, text: &str) {
+        let button = by().role(Role::Button).label_contains(text);
+        self.harness.get(button).click();
+        self.harness.run_steps(3);
+    }
+
+    fn shows(&self, text: &str) -> bool {
+        self.harness.query_all_by_label_contains(text).next().is_some()
+    }
+
+    fn type_text(&mut self, text: &str) {
+        let role = by().role(Role::MultilineTextInput);
+        let editor = self.harness.get(role);
+        editor.focus();
+        editor.type_text(text);
+        self.harness.run_steps(3);
+    }
+
+    fn file(&self, name: &str) -> PathBuf {
+        self.folder.path().join(name).join("model.py")
+    }
+}
+
+/// The whole path of a user: choose a model by its title, run it, and read the size.
+#[test]
+fn choose_a_model_and_run_it() {
+    let mut screen = Screen::new();
+    screen.click("Wall hook");
+    assert!(screen.shows("hook/model.py"));
+    screen.click("Run F5");
+    screen.wait_for("1 solid");
+    assert!(screen.shows("24000.00"));
+    assert!(screen.shows("20 × 30 × 40"));
+}
+
+/// A mistake shows its line, and typing afterwards must tell that the result is old.
+#[test]
+fn a_mistake_shows_its_line() {
+    let mut screen = Screen::new();
+    screen.click("Star knob");
+    screen.click("Run F5");
+    screen.wait_for("greater than 0");
+    assert!(screen.shows("Line 7"));
+    assert!(!screen.shows("changed after this run"));
+    screen.type_text("#");
+    assert!(screen.shows("changed after this run"));
+}
+
+/// With many models, searching must hide the others.
+#[test]
+fn searching_hides_other_models() {
+    let mut screen = Screen::new();
+    let role = by().role(Role::TextInput);
+    let search = screen.harness.get(role);
+    search.focus();
+    search.type_text("hook");
+    screen.harness.run_steps(3);
+    assert!(screen.shows("Wall hook"));
+    assert!(!screen.shows("Star knob"));
+}
+
+/// Closing a file that is not saved must ask first. Cancel keeps the text, and nothing is
+/// written to the file.
+#[test]
+fn closing_a_changed_file_asks_first() {
+    let mut screen = Screen::new();
+    screen.click("Wall hook");
+    screen.type_text("#");
+    assert!(screen.shows("model.py *"));
+    screen.click("×");
+    assert!(screen.shows("Close it anyway?"));
+    screen.click("Cancel");
+    assert!(screen.shows("model.py *"));
+    screen.click("×");
+    screen.click("Close without saving");
+    assert!(!screen.shows("model.py *"));
+    assert_eq!(fs::read_to_string(screen.file("hook")).unwrap(), HOOK);
+}
+
+/// When another program changed the file as well, saving would throw that away. So the
+/// window must ask, and only then write.
+#[test]
+fn saving_over_a_change_elsewhere_asks_first() {
+    let mut screen = Screen::new();
+    screen.click("Wall hook");
+    screen.type_text("#");
+    fs::write(screen.file("hook"), "theirs").unwrap();
+    screen.click("Save Ctrl");
+    assert!(screen.shows("Another program changed"));
+    assert_eq!(fs::read_to_string(screen.file("hook")).unwrap(), "theirs");
+    screen.click("Save my text");
+    let saved = fs::read_to_string(screen.file("hook")).unwrap();
+    assert!(saved.contains("Wall hook") && saved.contains('#'));
+}

@@ -1,0 +1,50 @@
+# Build and test the program that people download. A change in the documentation does not
+# change the program, so then this does not run.
+name: Windows
+
+on:
+  push:
+    branches: [main]
+    paths: &program
+      - .cargo/**
+      - .github/workflows/windows.yml
+      - build.rs
+      - Cargo.*
+      - rust-toolchain.toml
+      - src/**
+      - tests/**
+      - vendor/**
+  pull_request:
+    paths: *program
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  windows:
+    name: Windows program
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          submodules: true
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
+      # This also builds the program itself, so people download exactly what was tested.
+      - run: cargo test --locked --release
+      # Windows does not always have this file, so the program must not ask for it.
+      - name: Check that nothing else has to be installed
+        shell: bash
+        run: |
+          if grep -qia 'vcruntime140' target/release/cbf-remote.exe; then
+            echo "The program needs vcruntime140.dll."
+            exit 1
+          fi
+      - uses: actions/upload-artifact@v7
+        with:
+          name: cbf-remote-windows
+          path: target/release/cbf-remote.exe
+          if-no-files-found: error
