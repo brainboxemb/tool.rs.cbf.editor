@@ -27,6 +27,8 @@ there.
 - **Commands, next to Result, shows what went to the CAD program.** Click a line
   to see the whole command and its answer beside the list. The arrow keys go to the next one.
 - **Run uses the text in the editor**, also when it is not saved yet.
+- **A model can use a shape of another model:** `import star_knob` finds `star_knob.py` beside it, or
+  anywhere in the folder that you opened.
 - **A model is a Python file that uses `cbf` and makes `model`.** The explorer shows its
   title, or the first sentence of its explanation. The
   [modeling guide](https://github.com/brainboxemb/lib.py.cad.cbf/blob/main/docs/guide/modeling.md)

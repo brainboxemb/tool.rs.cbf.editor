@@ -6,6 +6,7 @@
 use crate::pretend::Pretend;
 use cbf_remote::cad::Program;
 use cbf_remote::model::{Job, Report, Run};
+use std::fs;
 use std::path::PathBuf;
 use std::time::{Duration, Instant};
 
@@ -15,7 +16,8 @@ fn job(text: &str) -> Job {
     let path = PathBuf::from("models/plate.py");
     let text = text.into();
     let program = Program::SolidCraft;
-    Job { program, path, text, previous: None }
+    let (folder, unsaved) = Default::default();
+    Job { program, path, text, folder, unsaved, previous: None }
 }
 
 fn run(cad: &Pretend, text: &str) -> Report {
@@ -129,4 +131,26 @@ fn stop_ends_a_model_that_never_ends() {
     run.stop();
     assert_eq!(run.wait().problem.unwrap().text, "Stopped.");
     assert!(start.elapsed() < Duration::from_secs(5));
+}
+
+/// A model can use a shape of another model, in any folder below the one that is open. Without
+/// a line for both files, the user would look for the mistake in the wrong one.
+#[test]
+fn a_model_imports_another_model() {
+    let folder = tempfile::tempdir().unwrap();
+    let knob = folder.path().join("knob/knob.py");
+    fs::create_dir(knob.parent().unwrap()).unwrap();
+    let text = "from cbf import Box\ndef knob(size):\n    return Box(size, 30, 40)\n";
+    fs::write(&knob, text).unwrap();
+    let run = |size: i32| {
+        let text = format!("import knob\nmodel = knob.knob({size})\n");
+        let job = Job { folder: Some(folder.path().into()), ..job(&text) };
+        Pretend::default().start(job, || ()).wait()
+    };
+    let report = run(20);
+    assert_eq!(report.problem, None);
+    assert_eq!(report.solids.len(), 1);
+    let problem = run(-1).problem.unwrap();
+    assert_eq!(problem.line, Some(2));
+    assert!(problem.text.starts_with("knob.py, line 3: "), "{}", problem.text);
 }

@@ -255,6 +255,8 @@ impl Window {
         if self.run.is_some() {
             return;
         }
+        let folder = self.folder.clone();
+        let unsaved = self.documents.unsaved();
         let Some(document) = self.documents.active() else {
             return;
         };
@@ -264,6 +266,8 @@ impl Window {
             program: self.program,
             path: document.path.clone().unwrap_or_else(|| document.name().into()),
             text: text.clone(),
+            folder,
+            unsaved,
             previous: document.built.clone(),
         };
         document.result = None;

@@ -27,7 +27,7 @@ impl Screen {
         let folder = tempfile::tempdir().unwrap();
         for (name, text) in [("hook", HOOK), ("knob", KNOB)] {
             fs::create_dir(folder.path().join(name)).unwrap();
-            fs::write(folder.path().join(name).join("model.py"), text).unwrap();
+            fs::write(folder.path().join(name).join(format!("{name}.py")), text).unwrap();
         }
         let path = folder.path().to_owned();
         let harness =
@@ -77,7 +77,7 @@ impl Screen {
     }
 
     fn file(&self, name: &str) -> PathBuf {
-        self.folder.path().join(name).join("model.py")
+        self.folder.path().join(name).join(format!("{name}.py"))
     }
 }
 
@@ -86,7 +86,7 @@ impl Screen {
 fn choose_a_model_and_run_it() {
     let mut screen = Screen::new();
     screen.click("Wall hook");
-    assert!(screen.shows("hook/model.py"));
+    assert!(screen.shows("hook.py"));
     screen.click("Run");
     screen.wait_for("1 solid");
     assert!(screen.shows("24000.00"));
@@ -126,14 +126,14 @@ fn closing_a_changed_file_asks_first() {
     let mut screen = Screen::new();
     screen.click("Wall hook");
     screen.type_text("#");
-    assert!(screen.shows("model.py *"));
+    assert!(screen.shows("hook.py *"));
     screen.click(icons::X);
     assert!(screen.shows("Close it anyway?"));
     screen.click("Cancel");
-    assert!(screen.shows("model.py *"));
+    assert!(screen.shows("hook.py *"));
     screen.click(icons::X);
     screen.click("Close without saving");
-    assert!(!screen.shows("model.py *"));
+    assert!(!screen.shows("hook.py *"));
     assert_eq!(fs::read_to_string(screen.file("hook")).unwrap(), HOOK);
 }
 
@@ -195,4 +195,19 @@ fn the_commands_of_a_run_can_be_seen() {
     screen.harness.key_press(egui::Key::ArrowDown);
     screen.harness.run_steps(3);
     assert!(screen.shows("asks, "));
+}
+
+/// Run uses the text in the editor. That must also be true for a file that the model imports,
+/// or the user sees a change in one tab and does not see it in the design.
+#[test]
+fn a_run_uses_the_text_of_the_other_tabs() {
+    let mut screen = Screen::new();
+    fs::write(screen.file("knob"), "import hook\nmodel = hook.model\n").unwrap();
+    screen.click("Wall hook");
+    screen.type_text("print('not saved')\n");
+    screen.click("Star knob");
+    screen.click("Run");
+    screen.wait_for("1 solid");
+    assert!(screen.shows("not saved"));
+    assert_eq!(fs::read_to_string(screen.file("hook")).unwrap(), HOOK);
 }

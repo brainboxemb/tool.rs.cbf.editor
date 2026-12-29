@@ -3,7 +3,8 @@
 This runs in the Python inside the program, in a process of its own. It reads and writes
 one line of JSON at a time:
 
-    in   {"program": ..., "path": ..., "text": ...}    the model, once
+    in   {"program": ..., "path": ..., "text": ..., "folder": ..., "unsaved": {...}}
+                                                       the model, once
     out  {"command": ..., "params": ...}               run this in the CAD program
     in   {"result": ...} or {"error": ...}             the answer
     out  {"done": {"name": ..., "params": ..., ...}}   what CBF says about that command
@@ -101,13 +102,18 @@ SESSIONS = {"solidcraft": SolidCraftSession, "mitcad": MitCadSession}
 """By the name of the backend in CBF."""
 
 
-class ModelText(Path):
-    """A model file with the text of the editor, which may not be saved yet."""
+def reader(texts):
+    """Return a function that reads a file, or takes its text from the editor.
 
-    text = ""
+    Two paths can mean the same file, so they are compared without links and short names.
+    """
+    texts = {Path(path).resolve(): text.encode() for path, text in texts.items()}
 
-    def read_bytes(self):
-        return self.text.encode()
+    def read(path):
+        text = texts.get(path.resolve())
+        return path.read_bytes() if text is None else text
+
+    return read
 
 
 def split_line(message, path):
@@ -119,13 +125,16 @@ def split_line(message, path):
     return {"line": None, "text": message}
 
 
-def build(path, program, pipe):
+def build(job, path, pipe):
     """Load and build the model, and return the measured solids."""
     from cbf.backends import BACKENDS
     from cbf.forge import Forge
     from cbf.forge.loader import load
 
-    model = load(path)
+    folder = [Path(job["folder"])] if job["folder"] else []
+    read = reader({**job["unsaved"], job["path"]: job["text"]})
+    model = load(path, folder, read)
+
     def report(message):
         pipe.write(
             {
@@ -139,6 +148,7 @@ def build(path, program, pipe):
             }
         )
 
+    program = job["program"]
     session = SESSIONS[program](pipe)
     backend = BACKENDS[program](session=session, on_message=report)
     with Forge(backend) as forge:
@@ -155,19 +165,15 @@ def main():
     sys.stdout = sys.stderr
     sys.meta_path.insert(0, CbfFiles())
     job = pipe.read()
-    path = ModelText(job["path"])
-    path.text = job["text"]
+    path = Path(job["path"])
     with warnings.catch_warnings(record=True) as caught:
         warnings.simplefilter("always")
         try:
-            answer = {"solids": build(path, job["program"], pipe)}
+            answer = {"solids": build(job, path, pipe)}
         except BaseException as error:
             answer = {"problem": explain(error, path)}
     answer["warnings"] = [
-        {
-            "line": warning.lineno if warning.filename == str(path) else None,
-            "text": str(warning.message),
-        }
+        split_line(f"{warning.filename}:{warning.lineno}: {warning.message}", path)
         for warning in caught
     ]
     pipe.write(answer)

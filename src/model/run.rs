@@ -7,6 +7,7 @@ use super::worker;
 use crate::cad::{Built, Cad, Program, Stopped};
 use serde::Deserialize;
 use serde_json::{Value, json};
+use std::collections::BTreeMap;
 use std::io::{BufRead, BufReader, Read, Write};
 use std::path::{Path, PathBuf};
 use std::process::{Child, ChildStdin, ChildStdout, Command, Stdio};
@@ -25,6 +26,10 @@ pub struct Job {
     pub program: Program,
     pub path: PathBuf,
     pub text: String,
+    /// The folder of the explorer. A model can import the models in it.
+    pub folder: Option<PathBuf>,
+    /// Other files that are open and not saved, with their text. The model can import them.
+    pub unsaved: BTreeMap<PathBuf, String>,
     /// The design of the last run of this model. The new design takes its place.
     pub previous: Option<Built>,
 }
@@ -316,10 +321,15 @@ where
 {
     const ENDED: &str = "Python stopped before the model was ready.";
     let mut send = |line: Value| writeln!(stdin, "{line}").map_err(|_| ENDED.to_owned());
+    let unsaved = job.unsaved.iter();
+    let unsaved: BTreeMap<_, _> =
+        unsaved.map(|(path, text)| (path.to_string_lossy(), text)).collect();
     send(json!({
         "program": job.program.backend(),
         "path": job.path.to_string_lossy(),
         "text": job.text,
+        "folder": job.folder.as_deref().map(Path::to_string_lossy),
+        "unsaved": unsaved,
     }))?;
     let mut took = Duration::ZERO;
     for line in BufReader::new(stdout).lines() {
@@ -362,8 +372,8 @@ fn read_output(mut stream: impl Read) -> String {
 mod tests {
     use super::*;
 
-    /// In the catalog every model file is called `model.py`. Then the tab in SolidCraft must
-    /// show the name of the folder, or all tabs would have the same name.
+    /// Some people call every model file `model.py`. Then the tab in SolidCraft must show the
+    /// name of the folder, or all tabs would have the same name.
     #[test]
     fn a_design_has_a_name_that_says_something() {
         assert_eq!(design_name(Path::new("models/wall_hook/model.py")), "wall_hook");
