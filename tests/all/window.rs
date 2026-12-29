@@ -184,10 +184,11 @@ fn the_commands_of_a_run_can_be_seen() {
     screen.click("Builds");
     assert!(!screen.shows("document.inspect"));
     // Everything about a command is beside the list, after a click on its line.
+    let place = |screen: &Screen| screen.harness.get_by_label("Time").rect();
+    let before = place(&screen);
     screen.harness.get_by_label("solid.box").click();
     screen.harness.run_steps(3);
-    let answer = screen.harness.query_all_by_label("Answer").count();
-    assert_eq!(answer, 1);
+    assert_eq!(place(&screen), before, "the list must not move");
     assert!(screen.shows("created_bodies:"));
     // The arrow keys walk through the list, here from the only command that builds.
     screen.click("All");

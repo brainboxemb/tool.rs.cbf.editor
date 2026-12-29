@@ -79,19 +79,21 @@ pub fn show(ui: &mut egui::Ui, document: u64, exchanges: &[Exchange], view: &mut
     let chosen = view.chosen.filter(|(owner, _)| *owner == document);
     let mut chosen = chosen.map(|(_, index)| index).filter(|index| shown.contains(index));
     let moved = move_with_keys(ui, &shown, &mut chosen);
-    if let Some(index) = chosen {
-        let panel = egui::Panel::right("command").resizable(true).default_size(380.0);
-        let closed = panel.min_size(200.0).show(ui, |ui| {
-            let closed = details_title(ui, &exchanges[index]);
+    // The details keep their place without a chosen line, or the table would jump at a click.
+    let panel = egui::Panel::right("command").resizable(true).default_size(380.0);
+    panel.min_size(200.0).show(ui, |ui| match chosen {
+        Some(index) => {
+            details_title(ui, &exchanges[index]);
             // Another command starts at its top.
             let area = egui::ScrollArea::vertical().id_salt(index).auto_shrink(false);
             area.show(ui, |ui| details(ui, &exchanges[index]));
-            closed
-        });
-        if closed.inner {
-            chosen = None;
         }
-    }
+        None => {
+            ui.add_space(4.0);
+            ui.weak("Click a command to see it here.");
+            ui.take_available_space();
+        }
+    });
     table(ui, exchanges, &shown, &mut chosen, moved);
     view.chosen = chosen.map(|index| (document, index));
 }
@@ -127,28 +129,24 @@ fn table(
     // A click must choose the line, not start selecting its text.
     ui.style_mut().interaction.selectable_labels = false;
     ui.style_mut().wrap_mode = Some(TextWrapMode::Truncate);
-    // The details have the answer, so then the parameters can have the room.
-    let answers = chosen.is_none();
+    let room = (ui.available_width() - 300.0).max(0.0);
     let mut table = TableBuilder::new(ui)
-        .id_salt(("commands", answers))
+        .id_salt("commands")
         .striped(true)
         .auto_shrink(false)
         .sense(egui::Sense::click())
         .column(Column::exact(32.0))
         .column(Column::exact(20.0))
-        .column(Column::initial(130.0).at_least(60.0).clip(true).resizable(true));
-    if answers {
-        let width = Column::initial(330.0).at_least(60.0).clip(true).resizable(true);
-        table = table.column(width);
-    }
-    table = table.column(Column::remainder().at_least(60.0).clip(true));
-    table = table.column(Column::exact(60.0));
+        .column(Column::initial(130.0).at_least(60.0).clip(true).resizable(true))
+        .column(Column::initial(room * 0.6).at_least(60.0).clip(true).resizable(true))
+        .column(Column::remainder().at_least(60.0).clip(true))
+        .column(Column::exact(60.0));
     if let Some(place) = shown.iter().position(|&index| moved && Some(index) == *chosen) {
         table = table.scroll_to_row(place, None);
     }
     let titles = ["#", "", "Command", "Parameters", "Answer", "Time"];
     let table = table.header(ROW, |mut row| {
-        for title in titles.into_iter().filter(|title| answers || *title != "Answer") {
+        for title in titles {
             row.col(|ui| {
                 ui.strong(title);
             });
@@ -159,7 +157,7 @@ fn table(
         body.rows(ROW, shown.len(), |mut row| {
             let index = shown[row.index()];
             row.set_selected(Some(index) == *chosen);
-            draw_row(&mut row, index, &exchanges[index], answers);
+            draw_row(&mut row, index, &exchanges[index]);
             if row.response().clicked() {
                 clicked = Some(index);
             }
@@ -172,7 +170,7 @@ fn table(
     }
 }
 
-fn draw_row(row: &mut TableRow<'_, '_>, index: usize, exchange: &Exchange, answers: bool) {
+fn draw_row(row: &mut TableRow<'_, '_>, index: usize, exchange: &Exchange) {
     let mut cell = |text: RichText| {
         row.col(|ui| {
             let color = match exchange {
@@ -187,9 +185,7 @@ fn draw_row(row: &mut TableRow<'_, '_>, index: usize, exchange: &Exchange, answe
     cell(RichText::new(icon(exchange)));
     cell(RichText::new(&exchange.name));
     cell(RichText::new(short(&exchange.params)).monospace());
-    if answers {
-        cell(RichText::new(answer(exchange)).monospace());
-    }
+    cell(RichText::new(answer(exchange)).monospace());
     cell(RichText::new(duration(exchange.took)));
 }
 
@@ -201,17 +197,13 @@ fn icon(exchange: &Exchange) -> &'static str {
     }
 }
 
-/// Returns whether the user closes the details.
-fn details_title(ui: &mut egui::Ui, exchange: &Exchange) -> bool {
+fn details_title(ui: &mut egui::Ui, exchange: &Exchange) {
     ui.add_space(4.0);
     ui.horizontal(|ui| {
-        let close = ui.small_button(icons::X).on_hover_text("Close the details");
         ui.strong(&exchange.name);
         let kind = if exchange.builds { "builds" } else { "asks" };
         ui.weak(format!("{kind}, {}", duration(exchange.took)));
-        close.clicked()
-    })
-    .inner
+    });
 }
 
 fn details(ui: &mut egui::Ui, exchange: &Exchange) {
