@@ -2,7 +2,7 @@
 id: ARCH-WINDOW-01
 title: One file decides, the others draw
 status: accepted
-proven_by: [tests/window.rs]
+proven_by: [tests/all/window.rs]
 ---
 
 # One file decides, the others draw

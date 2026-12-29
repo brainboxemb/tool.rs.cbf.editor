@@ -3,13 +3,11 @@
 //! ---
 //! architecture: [ARCH-WINDOW-01, ARCH-EXPLORER-01, ARCH-FILES-01]
 
-mod pretend;
-
+use crate::pretend::Pretend;
 use cbf_remote::window::Window;
 use eframe::egui::accesskit::Role;
 use egui_kittest::Harness;
 use egui_kittest::kittest::{Queryable, by};
-use pretend::Pretend;
 use std::fs;
 use std::path::PathBuf;
 use std::time::{Duration, Instant};

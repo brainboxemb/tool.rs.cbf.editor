@@ -2,7 +2,7 @@
 id: ARCH-EXPLORER-01
 title: The explorer shows models, not files
 status: accepted
-proven_by: [src/explorer.rs, tests/window.rs]
+proven_by: [src/explorer.rs, tests/all/window.rs]
 ---
 
 # The explorer shows models, not files

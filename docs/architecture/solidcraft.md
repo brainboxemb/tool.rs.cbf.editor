@@ -2,7 +2,7 @@
 id: ARCH-SOLIDCRAFT-01
 title: SolidCraft is reached through its control port
 status: accepted
-proven_by: [tests/open_program.rs]
+proven_by: [tests/all/open_program.rs]
 ---
 
 # SolidCraft is reached through its control port

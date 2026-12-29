@@ -2,7 +2,7 @@
 id: ARCH-FILES-01
 title: Never lose work
 status: accepted
-proven_by: [src/document.rs, tests/window.rs]
+proven_by: [src/document.rs, tests/all/window.rs]
 ---
 
 # Never lose work

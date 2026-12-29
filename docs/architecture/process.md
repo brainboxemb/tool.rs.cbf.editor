@@ -2,7 +2,7 @@
 id: ARCH-PROCESS-01
 title: A model runs in a process of its own
 status: accepted
-proven_by: [tests/run.rs]
+proven_by: [tests/all/run.rs]
 ---
 
 # A model runs in a process of its own

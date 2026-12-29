@@ -2,7 +2,7 @@
 id: ARCH-CAD-01
 title: Only one folder knows about a CAD program
 status: accepted
-proven_by: [tests/open_program.rs, tests/run.rs]
+proven_by: [tests/all/open_program.rs, tests/all/run.rs]
 ---
 
 # Only one folder knows about a CAD program

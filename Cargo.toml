@@ -6,8 +6,19 @@ edition = "2024"
 license = "MIT"
 publish = false
 
+# There are no tests in these, and looking for them means linking Python once more.
+[lib]
+doctest = false
+
+[[bin]]
+name = "cbf-remote"
+path = "src/main.rs"
+test = false
+
 [dependencies]
-eframe = { version = "0.38.1", default-features = false, features = ["default_fonts", "glow", "persistence", "system_fonts", "wayland", "x11"] }
+# The tests need `accesskit`. Without it here, they would use another build of the window than
+# the program itself, and everything around it would compile twice.
+eframe = { version = "0.38.1", default-features = false, features = ["accesskit", "default_fonts", "glow", "persistence", "system_fonts", "wayland", "x11"] }
 egui_extras = "0.38.1"
 rfd = "0.17"
 rustpython-pylib = { version = "0.6.0", features = ["freeze-stdlib"] }

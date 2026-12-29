@@ -2,7 +2,7 @@
 id: ARCH-DESIGN-01
 title: Every run gets a design of its own
 status: accepted
-proven_by: [tests/open_program.rs, tests/run.rs]
+proven_by: [tests/all/open_program.rs, tests/all/run.rs]
 ---
 
 # Every run gets a design of its own

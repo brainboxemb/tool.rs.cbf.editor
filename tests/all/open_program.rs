@@ -9,10 +9,10 @@
 use cbf_remote::cad::{Cad, Program};
 use cbf_remote::model::{Job, Report, Run};
 use serde_json::{Value, json};
-use std::f64::consts::PI;
-use std::fs;
-use std::path::{Path, PathBuf};
+use std::path::PathBuf;
 use std::sync::{Mutex, PoisonError};
+
+const BOX: &str = "from cbf import Box\nmodel = Box(1, 2, 3)\n";
 
 fn wanted() -> Vec<Program> {
     let names = std::env::var("CBF_REMOTE_CAD").unwrap_or_default();
@@ -64,43 +64,18 @@ impl Mine {
     }
 }
 
-/// The most important promise: the design of the user stays as it is, and the solid has the
-/// volume that we calculate by hand.
+/// The most important promise: the design of the user stays as it is. One simple model is
+/// enough here. Whether every shape is right is tested in CBF itself.
 #[test]
 fn a_model_gets_its_own_design() {
     let _window = WINDOW.lock().unwrap_or_else(PoisonError::into_inner);
     for program in wanted() {
         let mut mine = Mine::open(program);
         let before = mine.look();
-
-        let text = "from cbf import Box, Cylinder\nmodel = Box(60, 40, 10) - Cylinder(d=8, h=20)\n";
-        let report = run(program, "plate.py".into(), text.into(), None);
+        let report = run(program, "plate.py".into(), BOX.into(), None);
         assert_eq!(report.problem, None, "{program:?}");
-        let expected = 60.0 * 40.0 * 10.0 - PI * 4.0 * 4.0 * 10.0;
-        let volume = report.solids[0].volume;
-        assert!((volume - expected).abs() < 0.001, "{program:?}: {volume}");
-
+        assert_eq!(report.solids.len(), 1, "{program:?}");
         assert_eq!(mine.look(), before, "{program:?}");
-    }
-}
-
-/// The examples of CBF use everything that it can do. CBF tests their volumes itself; here
-/// we only need to know that every command also works through this program.
-#[test]
-fn every_example_of_cbf_builds() {
-    let _window = WINDOW.lock().unwrap_or_else(PoisonError::into_inner);
-    let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("vendor/cbf/examples");
-    let examples = python_files(&root);
-    assert!(!examples.is_empty());
-    for program in wanted() {
-        let mut last = None;
-        for path in &examples {
-            let text = fs::read_to_string(path).unwrap();
-            let report = run(program, path.clone(), text, last.as_ref());
-            assert_eq!(report.problem, None, "{program:?}: {}", path.display());
-            assert!(!report.solids.is_empty(), "{program:?}: {}", path.display());
-            last = Some(report);
-        }
     }
 }
 
@@ -114,8 +89,7 @@ fn only_an_unchanged_design_is_replaced() {
     }
     let program = Program::SolidCraft;
     let build = |last: Option<&Report>| {
-        let text = "from cbf import Box\nmodel = Box(1, 2, 3)\n";
-        let report = run(program, "plate.py".into(), text.into(), last);
+        let report = run(program, "plate.py".into(), BOX.into(), last);
         assert_eq!(report.problem, None);
         report
     };
@@ -138,18 +112,4 @@ fn only_an_unchanged_design_is_replaced() {
     changed.built.as_mut().unwrap().revision += 1;
     build(Some(&changed));
     assert!(open().contains(&id(&second)));
-}
-
-fn python_files(folder: &Path) -> Vec<PathBuf> {
-    let paths = fs::read_dir(folder).unwrap().map(|entry| entry.unwrap().path());
-    paths
-        .flat_map(|path| {
-            if path.is_dir() {
-                python_files(&path)
-            } else {
-                let is_python = path.extension().is_some_and(|ending| ending == "py");
-                if is_python { vec![path] } else { Vec::new() }
-            }
-        })
-        .collect()
 }

@@ -28,4 +28,5 @@ passes them on. CBF does not know that this program exists.
 | [Finding models](architecture/explorer.md) | what counts as a model, and its title |
 | [Never lose work](architecture/files.md) | files that are not saved, or changed elsewhere |
 | [The window](architecture/window.md) | who draws and who decides |
+| [Fast builds](architecture/build.md) | how we compile large libraries only once, and what we test |
 | [Headers](architecture/headers.md) | why every file starts with a text |

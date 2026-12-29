@@ -2,7 +2,7 @@
 id: ARCH-MITCAD-01
 title: MitCAD is reached through mitcad-cli
 status: accepted
-proven_by: [tests/open_program.rs]
+proven_by: [tests/all/open_program.rs]
 ---
 
 # MitCAD is reached through mitcad-cli

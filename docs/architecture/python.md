@@ -2,7 +2,7 @@
 id: ARCH-PYTHON-01
 title: Python and CBF are inside the program
 status: accepted
-proven_by: [tests/run.rs]
+proven_by: [tests/all/run.rs]
 ---
 
 # Python and CBF are inside the program

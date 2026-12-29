@@ -3,11 +3,9 @@
 //! ---
 //! architecture: [ARCH-PROCESS-01, ARCH-PYTHON-01, ARCH-DESIGN-01, ARCH-STOP-01]
 
-mod pretend;
-
+use crate::pretend::Pretend;
 use cbf_remote::cad::Program;
 use cbf_remote::model::{Job, Report, Run};
-use pretend::Pretend;
 use std::path::PathBuf;
 use std::time::{Duration, Instant};
 

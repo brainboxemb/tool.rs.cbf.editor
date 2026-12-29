@@ -22,7 +22,7 @@ there.
   [modeling guide](https://github.com/brainboxemb/lib.py.cad.cbf/blob/main/docs/guide/modeling.md)
   tells how to write one.
 
-**Get the program.** Every [check on GitHub](../../actions/workflows/check.yml) builds it. Open
+**Get the program.** Every [Windows build on GitHub](../../actions/workflows/windows.yml) builds it. Open
 the newest green one and download `cbf-remote-windows`. Windows can warn about it, because the
 program is not signed.
 
@@ -51,10 +51,11 @@ These tests need no CAD program. To also build models in the real windows, open 
 and name them. The tests open new designs there and leave some of them open.
 
 ```shell
-CBF_REMOTE_CAD=solidcraft,mitcad cargo test --test open_program
+CBF_REMOTE_CAD=solidcraft,mitcad cargo test open_program
 ```
 
 - [Architecture](docs/architecture.md): the parts, with a page for every choice.
+- [Fast builds](docs/architecture/build.md): read this before you change a dependency or a workflow.
 - To use a newer CBF, check out that version in `vendor/cbf` and commit the submodule.
 - Do not run `cargo update` without care. RustPython only works with the exact versions of
   the `rustpython-ruff` packages in `Cargo.lock`.

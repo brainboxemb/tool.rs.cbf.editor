@@ -1,10 +1,11 @@
-# Check every change, and build the program for Windows.
+# Check the style and run the tests. `docs/architecture/build.md` explains how this stays fast.
 #
-# The tests in `tests/open_program.rs` need a real CAD program, so they do nothing here.
+# The tests in `tests/all/open_program.rs` need a real CAD program, so they do nothing here.
 name: Check
 
 on:
   push:
+    # Pull requests can use the compiled libraries that `main` stored, but not each other's.
     branches: [main]
   pull_request:
 
@@ -13,7 +14,7 @@ permissions:
 
 concurrency:
   group: ${{ github.workflow }}-${{ github.ref }}
-  cancel-in-progress: true
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
   linux:
@@ -23,32 +24,7 @@ jobs:
       - uses: actions/checkout@v7
         with:
           submodules: true
-      - uses: Swatinem/rust-cache@v2
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
       - run: cargo fmt --check
       - run: cargo clippy --locked --all-targets -- -D warnings
       - run: cargo test --locked
-
-  windows:
-    name: Windows program
-    runs-on: windows-latest
-    steps:
-      - uses: actions/checkout@v7
-        with:
-          submodules: true
-      - uses: Swatinem/rust-cache@v2
-      # Test the same build that people download.
-      - run: cargo test --locked --release
-      - run: cargo build --locked --release
-      # Windows does not always have this file, so the program must not ask for it.
-      - name: Check that nothing else has to be installed
-        shell: bash
-        run: |
-          if grep -qia 'vcruntime140' target/release/cbf-remote.exe; then
-            echo "The program needs vcruntime140.dll."
-            exit 1
-          fi
-      - uses: actions/upload-artifact@v7
-        with:
-          name: cbf-remote-windows
-          path: target/release/cbf-remote.exe
-          if-no-files-found: error

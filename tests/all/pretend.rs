@@ -5,9 +5,6 @@
 //! ---
 //! architecture: [ARCH-CAD-01]
 
-// Every test program uses a part of this file.
-#![allow(dead_code)]
-
 use cbf_remote::cad::{Built, Cad, Stopped};
 use cbf_remote::model::{Job, Run};
 use serde_json::{Value, json};

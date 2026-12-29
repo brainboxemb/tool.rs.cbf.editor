@@ -2,7 +2,7 @@
 id: ARCH-STOP-01
 title: Stop always works
 status: accepted
-proven_by: [tests/run.rs]
+proven_by: [tests/all/run.rs]
 ---
 
 # Stop always works
