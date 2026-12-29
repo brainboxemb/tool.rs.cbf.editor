@@ -1,42 +1,63 @@
-//! Draw the result of the last run: the solids, or what went wrong.
+//! Draw the last run: the solids or what went wrong, or the commands behind it.
 //!
 //! ---
 //! architecture: [ARCH-WINDOW-01]
 
-use super::Action;
+use super::{Action, commands};
 use crate::cad::Program;
 use crate::document::Document;
 use crate::model::{Problem, Report, Solid};
 use eframe::egui::{self, RichText};
+
+/// What the user wants to see of a run.
+#[derive(Default)]
+pub struct View {
+    shows_commands: bool,
+    commands: commands::View,
+}
 
 /// Draw the result. `busy` is the CAD program that is building this file now.
 pub fn show(
     ui: &mut egui::Ui,
     document: &Document,
     busy: Option<Program>,
+    view: &mut View,
 ) -> Option<Action> {
-    let panel = egui::Panel::bottom("result").resizable(true).default_size(150.0);
+    let panel = egui::Panel::bottom("result").resizable(true).default_size(240.0);
     let panel = panel.min_size(60.0);
     let area = panel.show(ui, |ui| {
+        ui.add_space(4.0);
+        if let Some(program) = busy {
+            ui.horizontal(|ui| {
+                ui.spinner();
+                ui.label(format!("Building in {}…", program.name()));
+            });
+            ui.take_available_space();
+            return None;
+        }
+        let exchanges = document.result.as_ref().map(|result| &result.report.exchanges[..]);
+        if let Some(exchanges @ [_, ..]) = exchanges {
+            ui.horizontal(|ui| {
+                ui.selectable_value(&mut view.shows_commands, false, "Result");
+                ui.selectable_value(&mut view.shows_commands, true, "Commands");
+                if view.shows_commands {
+                    ui.separator();
+                    commands::filters(ui, exchanges, &mut view.commands);
+                }
+            });
+            ui.add_space(4.0);
+            if view.shows_commands {
+                commands::show(ui, document.id, exchanges, &mut view.commands);
+                return None;
+            }
+        }
         let area = egui::ScrollArea::vertical().auto_shrink(false);
-        area.show(ui, |ui| contents(ui, document, busy)).inner
+        area.show(ui, |ui| contents(ui, document)).inner
     });
     area.inner
 }
 
-fn contents(
-    ui: &mut egui::Ui,
-    document: &Document,
-    busy: Option<Program>,
-) -> Option<Action> {
-    ui.add_space(4.0);
-    if let Some(program) = busy {
-        ui.horizontal(|ui| {
-            ui.spinner();
-            ui.label(format!("Building in {}…", program.name()));
-        });
-        return None;
-    }
+fn contents(ui: &mut egui::Ui, document: &Document) -> Option<Action> {
     let Some(result) = &document.result else {
         ui.weak("Run the model to see it in the CAD program.");
         return None;
@@ -121,7 +142,7 @@ fn point(values: [f64; 3], between: &str) -> String {
 }
 
 /// Write a length with at most three decimals. A CAD program can answer -0.0000000001 for 0.
-fn number(value: f64) -> String {
+pub fn number(value: f64) -> String {
     let text = format!("{value:.3}");
     let text = text.trim_end_matches('0').trim_end_matches('.');
     if text == "-0" { "0" } else { text }.into()

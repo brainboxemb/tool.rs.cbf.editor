@@ -5,7 +5,7 @@
 
 use crate::pretend::Pretend;
 use cbf_remote::window::Window;
-use eframe::egui::accesskit::Role;
+use eframe::egui::{self, accesskit::Role};
 use egui_kittest::Harness;
 use egui_kittest::kittest::{Queryable, by};
 use egui_phosphor::regular as icons;
@@ -168,4 +168,31 @@ fn line_numbers_get_room_and_can_go() {
     let with_numbers = left(&screen);
     screen.click(icons::LIST_NUMBERS);
     assert!(left(&screen) + 20.0 < with_numbers);
+}
+
+/// Whoever wants to know what happened in the CAD program sees the commands that build the
+/// solid. What CBF only asks would hide those, so it stays out until the user wants it.
+#[test]
+fn the_commands_of_a_run_can_be_seen() {
+    let mut screen = Screen::new();
+    screen.click("Wall hook");
+    screen.click("Run");
+    screen.wait_for("1 solid");
+    assert!(!screen.shows("solid.box"));
+    screen.click("Commands");
+    assert!(screen.shows("document.inspect"));
+    screen.click("Builds");
+    assert!(!screen.shows("document.inspect"));
+    // Everything about a command is beside the list, after a click on its line.
+    let place = |screen: &Screen| screen.harness.get_by_label("Time").rect();
+    let before = place(&screen);
+    screen.harness.get_by_label("solid.box").click();
+    screen.harness.run_steps(3);
+    assert_eq!(place(&screen), before, "the list must not move");
+    assert!(screen.shows("created_bodies:"));
+    // The arrow keys walk through the list, here from the only command that builds.
+    screen.click("All");
+    screen.harness.key_press(egui::Key::ArrowDown);
+    screen.harness.run_steps(3);
+    assert!(screen.shows("asks, "));
 }

@@ -6,6 +6,7 @@
 //! ---
 //! architecture: [ARCH-WINDOW-01]
 
+mod commands;
 mod editor;
 mod explorer;
 mod question;
@@ -82,6 +83,7 @@ pub struct Window {
     run: Option<Busy>,
     question: Option<Question>,
     line_numbers: bool,
+    result_view: result::View,
     /// The line that the editor must show next.
     go_to: Option<usize>,
     had_focus: bool,
@@ -111,6 +113,7 @@ impl Window {
             run: None,
             question: None,
             line_numbers,
+            result_view: result::View::default(),
             go_to: None,
             had_focus: true,
             may_quit: false,
@@ -423,7 +426,7 @@ impl eframe::App for Window {
         if let Some(document) = self.documents.active() {
             let busy = busy.filter(|(id, _)| *id == document.id);
             let program = busy.map(|(_, program)| program);
-            actions.extend(result::show(ui, document, program));
+            actions.extend(result::show(ui, document, program, &mut self.result_view));
         }
         let view =
             editor::View { line_numbers: self.line_numbers, go_to: self.go_to.take() };
