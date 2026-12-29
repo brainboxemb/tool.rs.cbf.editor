@@ -6,4 +6,4 @@
 mod run;
 pub mod worker;
 
-pub use run::{Job, Problem, Report, Run, Solid};
+pub use run::{Exchange, Job, Problem, Report, Run, Solid};

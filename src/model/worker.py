@@ -6,6 +6,7 @@ one line of JSON at a time:
     in   {"program": ..., "path": ..., "text": ...}    the model, once
     out  {"command": ..., "params": ...}               run this in the CAD program
     in   {"result": ...} or {"error": ...}             the answer
+    out  {"done": {"name": ..., "params": ..., ...}}   what CBF says about that command
     out  {"solids": [...], "warnings": [...]}          ready
     out  {"problem": {"line": ..., "text": ...}, "warnings": [...]}
 
@@ -125,7 +126,21 @@ def build(path, program, pipe):
     from cbf.forge.loader import load
 
     model = load(path)
-    backend = BACKENDS[program](session=SESSIONS[program](pipe))
+    def report(message):
+        pipe.write(
+            {
+                "done": {
+                    "name": message.name,
+                    "params": message.params,
+                    "answer": message.answer,
+                    "error": message.error,
+                    "builds": message.builds,
+                }
+            }
+        )
+
+    session = SESSIONS[program](pipe)
+    backend = BACKENDS[program](session=session, on_message=report)
     with Forge(backend) as forge:
         forge.build(model)
         return [

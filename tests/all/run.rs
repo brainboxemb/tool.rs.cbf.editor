@@ -62,6 +62,9 @@ fn a_refusal_keeps_its_reason() {
     let problem = report.problem.unwrap();
     assert!(problem.text.contains("too thin"));
     assert!(report.has_design);
+    let last = report.exchanges.last().unwrap();
+    assert_eq!((last.name.as_str(), last.builds), ("solid.box", true));
+    assert_eq!(last.error.as_deref(), Some("too thin"));
 }
 
 /// People run a model again and again while they write. Then the new design must take the

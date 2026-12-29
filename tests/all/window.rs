@@ -169,3 +169,20 @@ fn line_numbers_get_room_and_can_go() {
     screen.click(icons::LIST_NUMBERS);
     assert!(left(&screen) + 20.0 < with_numbers);
 }
+
+/// Whoever wants to know what happened in the CAD program sees the commands that build the
+/// solid. What CBF only asks would hide those, so it stays out until the user wants it.
+#[test]
+fn the_commands_of_a_run_can_be_seen() {
+    let mut screen = Screen::new();
+    screen.click("Wall hook");
+    screen.click("Run");
+    screen.wait_for("1 solid");
+    assert!(!screen.shows("solid.box"));
+    screen.click("Commands");
+    assert!(screen.shows("solid.box"));
+    assert!(!screen.shows("document.inspect"));
+    screen.harness.get_by_label("Show questions too").click();
+    screen.harness.run_steps(3);
+    assert!(screen.shows("document.inspect"));
+}

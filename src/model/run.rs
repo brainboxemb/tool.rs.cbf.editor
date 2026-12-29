@@ -49,6 +49,18 @@ impl From<String> for Problem {
     }
 }
 
+/// A command or question to the CAD program, as CBF describes it.
+#[derive(Clone, Debug, Deserialize)]
+pub struct Exchange {
+    pub name: String,
+    pub params: Value,
+    pub answer: Value,
+    /// Why the program refused it.
+    pub error: Option<String>,
+    /// Whether it can change the design. Otherwise CBF only asks something.
+    pub builds: bool,
+}
+
 /// How a run ended.
 #[derive(Clone, Debug, Default)]
 pub struct Report {
@@ -56,6 +68,8 @@ pub struct Report {
     pub solids: Vec<Solid>,
     pub problem: Option<Problem>,
     pub warnings: Vec<Problem>,
+    /// Everything that CBF sent, in order. After a problem, the last one often shows why.
+    pub exchanges: Vec<Exchange>,
     /// What the model printed.
     pub output: String,
     /// Whether there is a new design in the CAD program. After a problem it can be half ready.
@@ -229,6 +243,9 @@ enum Message {
         command: String,
         params: Value,
     },
+    Done {
+        done: Exchange,
+    },
     End {
         #[serde(default)]
         solids: Vec<Solid>,
@@ -245,7 +262,10 @@ where
         Ok(worker) => worker,
         Err(error) => return failed(format!("Cannot start Python: {error}.")),
     };
-    let mut report = talk(job, stdin, stdout, design, stop).unwrap_or_else(failed);
+    let mut exchanges = Vec::new();
+    let report = talk(job, stdin, stdout, design, stop, &mut exchanges);
+    let mut report = report.unwrap_or_else(failed);
+    report.exchanges = exchanges;
     // The end of the process also ends what it prints.
     stop.kill();
     report.output = printed.join().unwrap_or_default();
@@ -285,6 +305,7 @@ fn talk<F>(
     stdout: ChildStdout,
     design: &mut Design<F>,
     stop: &Stop,
+    exchanges: &mut Vec<Exchange>,
 ) -> Result<Report, String>
 where
     F: FnOnce() -> Result<Box<dyn Cad>, String>,
@@ -308,6 +329,7 @@ where
                 };
                 send(answer)?;
             }
+            Message::Done { done } => exchanges.push(done),
             Message::End { solids, problem, warnings } => {
                 return Ok(Report { solids, problem, warnings, ..Report::default() });
             }
