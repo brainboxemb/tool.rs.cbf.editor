@@ -181,6 +181,8 @@ fn the_commands_of_a_run_can_be_seen() {
     assert!(!screen.shows("solid.box"));
     screen.click("Commands");
     assert!(screen.shows("solid.box"));
+    // The answer is a line of its own, so nobody has to open the command to read it.
+    assert!(screen.shows("created_bodies"));
     assert!(!screen.shows("document.inspect"));
     screen.harness.get_by_label("Show questions too").click();
     screen.harness.run_steps(3);

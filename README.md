@@ -17,8 +17,8 @@ there.
   a new run replaces the tab of the last one, unless you changed or saved it. In MitCAD every
   run adds a tab, because MitCAD has no command to close one.
 - **The button with the numbered list** shows or hides the line numbers.
-- **Commands, next to Result, shows what went to the CAD program.** Click a command to see the
-  answer.
+- **Commands, next to Result, shows what went to the CAD program.** The answer is
+  on the line below each command. Click either line to see it in full.
 - **Run uses the text in the editor**, also when it is not saved yet.
 - **A model is a Python file that uses `cbf` and makes `model`.** The explorer shows its
   title, or the first sentence of its explanation. The

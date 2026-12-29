@@ -95,7 +95,8 @@ fn choose_view(ui: &mut egui::Ui, exchanges: &[Exchange], view: &mut View) {
             ui.separator();
             ui.checkbox(&mut view.questions, "Show questions too");
             if ui.button("Copy").on_hover_text("Copy this list as text").clicked() {
-                let lines = visible(exchanges, view.questions).map(|(_, one)| line(one));
+                let lines = visible(exchanges, view.questions)
+                    .map(|(_, one)| format!("{}\n    {}", line(one), answer_line(one)));
                 ui.ctx().copy_text(lines.collect::<Vec<_>>().join("\n"));
             }
         }
@@ -116,32 +117,54 @@ fn line(exchange: &Exchange) -> String {
     format!("{} {}", exchange.name, exchange.params)
 }
 
+/// The answer on one line. A refused command has a reason instead.
+fn answer_line(exchange: &Exchange) -> String {
+    match &exchange.error {
+        Some(error) => format!("Refused: {}", error.replace('\n', " ")),
+        None => cut(exchange.answer.to_string()),
+    }
+}
+
+/// Draw each command with its answer below it. Each of the two opens on its own, so a long
+/// command does not stand between the reader and the answer.
 fn show_commands(ui: &mut egui::Ui, exchanges: &[Exchange], questions: bool) {
     ui.style_mut().wrap_mode = Some(egui::TextWrapMode::Truncate);
     for (index, exchange) in visible(exchanges, questions) {
-        let mut title = RichText::new(line(exchange)).monospace();
+        let mut command = RichText::new(line(exchange)).monospace();
+        let mut answer = RichText::new(answer_line(exchange)).monospace().weak();
         if exchange.error.is_some() {
-            title = title.color(ui.visuals().error_fg_color);
+            let color = ui.visuals().error_fg_color;
+            (command, answer) = (command.color(color), answer.color(color));
         } else if !exchange.builds {
-            title = title.weak();
+            command = command.weak();
         }
-        egui::CollapsingHeader::new(title).id_salt(index).show(ui, |ui| {
-            ui.style_mut().wrap_mode = Some(egui::TextWrapMode::Wrap);
-            ui.monospace(details(exchange));
+        foldable(ui, ("command", index), command, || format!("{:#}", exchange.params));
+        ui.indent(("answer of", index), |ui| {
+            foldable(ui, ("answer", index), answer, || match &exchange.error {
+                Some(error) => error.clone(),
+                None => format!("{:#}", exchange.answer),
+            });
         });
     }
 }
 
-/// The whole command and its answer, for reading.
-fn details(exchange: &Exchange) -> String {
-    let answer = match &exchange.error {
-        Some(error) => format!("Refused: {error}"),
-        None => format!("Answer: {:#}", exchange.answer),
-    };
-    let mut text = format!("{:#}\n{answer}", exchange.params);
+/// One line that opens to show the whole text.
+fn foldable(
+    ui: &mut egui::Ui,
+    id: (&str, usize),
+    title: RichText,
+    whole: impl FnOnce() -> String,
+) {
+    egui::CollapsingHeader::new(title).id_salt(id).show(ui, |ui| {
+        ui.style_mut().wrap_mode = Some(egui::TextWrapMode::Wrap);
+        ui.monospace(cut(whole()));
+    });
+}
+
+fn cut(mut text: String) -> String {
     if let Some((end, _)) = text.char_indices().nth(MOST_ANSWER) {
         text.truncate(end);
-        text.push_str("\n… (the rest is not shown)");
+        text.push_str(" … (the rest is not shown)");
     }
     text
 }
