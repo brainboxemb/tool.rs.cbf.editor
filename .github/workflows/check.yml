@@ -1,0 +1,46 @@
+# Check every change, and build the program for Windows.
+#
+# The tests in `tests/open_program.rs` need a real CAD program, so they do nothing here.
+name: Check
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  linux:
+    name: Style and tests
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          submodules: true
+      - uses: Swatinem/rust-cache@v2
+      - run: cargo fmt --check
+      - run: cargo clippy --locked --all-targets -- -D warnings
+      - run: cargo test --locked
+
+  windows:
+    name: Windows program
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          submodules: true
+      - uses: Swatinem/rust-cache@v2
+      # Test the same build that people download.
+      - run: cargo test --locked --release
+      - run: cargo build --locked --release
+      - uses: actions/upload-artifact@v7
+        with:
+          name: cbf-remote-windows
+          path: target/release/cbf-remote.exe
+          if-no-files-found: error

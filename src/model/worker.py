@@ -1,0 +1,172 @@
+"""Build one model with CBF, and send every CAD command to the window program.
+
+This runs in the Python inside the program, in a process of its own. It reads and writes
+one line of JSON at a time:
+
+    in   {"program": ..., "path": ..., "text": ...}    the model, once
+    out  {"command": ..., "params": ...}               run this in the CAD program
+    in   {"result": ...} or {"error": ...}             the answer
+    out  {"solids": [...], "warnings": [...]}          ready
+    out  {"problem": {"line": ..., "text": ...}, "warnings": [...]}
+
+---
+architecture: [ARCH-PROCESS-01, ARCH-PYTHON-01]
+"""
+
+import json
+import os
+import sys
+import traceback
+import warnings
+from importlib.util import spec_from_file_location
+from pathlib import Path
+
+ROOT = os.path.join(os.path.abspath(os.sep), "cbf-remote")
+"""A folder that does not exist. CBF compares file names to know which code is its own."""
+
+
+class CbfFiles:
+    """Import CBF from the files in the program."""
+
+    def find_spec(self, name, path=None, target=None):
+        start = name.replace(".", "/")
+        for file, inside in ((f"{start}/__init__.py", []), (f"{start}.py", None)):
+            if file in CBF_FILES:
+                place = os.path.join(ROOT, *file.split("/"))
+                return spec_from_file_location(
+                    name, place, loader=self, submodule_search_locations=inside
+                )
+        return None
+
+    def create_module(self, spec):
+        return None
+
+    def exec_module(self, module):
+        file = "/".join(Path(module.__file__).relative_to(ROOT).parts)
+        exec(compile(CBF_FILES[file], module.__file__, "exec"), module.__dict__)
+
+
+class Pipe:
+    """The lines to and from the window program."""
+
+    def __init__(self):
+        self._in, self._out = sys.stdin.buffer, sys.stdout.buffer
+
+    def read(self):
+        return json.loads(self._in.readline())
+
+    def write(self, message):
+        self._out.write(json.dumps(message).encode() + b"\n")
+        self._out.flush()
+
+    def run(self, command, params):
+        """Run a command in the CAD program and return its answer."""
+        self.write({"command": command, "params": params})
+        answer = self.read()
+        if "error" in answer:
+            raise RuntimeError(answer["error"])
+        return answer["result"]
+
+
+class SolidCraftSession:
+    """What CBF needs of an open SolidCraft; see API-SOLIDCRAFT in CBF."""
+
+    def __init__(self, pipe):
+        self._pipe = pipe
+
+    def call_command(self, id, params):
+        return self._pipe.run(id, params)
+
+    def body_topology(self, body):
+        edges = self.call_command("model.edges", {"body": body})
+        faces = self.call_command("model.faces", {"body": body})
+        return {"body": body, "edges": edges["edges"], "faces": faces["faces"]}
+
+    def measure(self):
+        return self.call_command("inspect.measure", {})
+
+
+class MitCadSession:
+    """What CBF needs of an open MitCAD; see API-MITCAD in CBF."""
+
+    def __init__(self, pipe):
+        self._pipe = pipe
+
+    def tool(self, name, **arguments):
+        return self._pipe.run(name, arguments)
+
+
+SESSIONS = {"solidcraft": SolidCraftSession, "mitcad": MitCadSession}
+"""By the name of the backend in CBF."""
+
+
+class ModelText(Path):
+    """A model file with the text of the editor, which may not be saved yet."""
+
+    text = ""
+
+    def read_bytes(self):
+        return self.text.encode()
+
+
+def split_line(message, path):
+    """Take the line number from the start of a message of CBF."""
+    for start in (f"{path.name}, line ", f"{path}:"):
+        number, colon, rest = message.removeprefix(start).partition(": ")
+        if message.startswith(start) and colon and number.isdigit():
+            return {"line": int(number), "text": rest}
+    return {"line": None, "text": message}
+
+
+def build(path, program, pipe):
+    """Load and build the model, and return the measured solids."""
+    from cbf.backends import BACKENDS
+    from cbf.forge import Forge
+    from cbf.forge.loader import load
+
+    model = load(path)
+    backend = BACKENDS[program](session=SESSIONS[program](pipe))
+    with Forge(backend) as forge:
+        forge.build(model)
+        return [
+            {"volume": solid.volume, "minimum": solid.minimum, "maximum": solid.maximum}
+            for solid in forge.measure()
+        ]
+
+
+def main():
+    pipe = Pipe()
+    # What the model prints must not end up between our own lines.
+    sys.stdout = sys.stderr
+    sys.meta_path.insert(0, CbfFiles())
+    job = pipe.read()
+    path = ModelText(job["path"])
+    path.text = job["text"]
+    with warnings.catch_warnings(record=True) as caught:
+        warnings.simplefilter("always")
+        try:
+            answer = {"solids": build(path, job["program"], pipe)}
+        except BaseException as error:
+            answer = {"problem": explain(error, path)}
+    answer["warnings"] = [
+        {
+            "line": warning.lineno if warning.filename == str(path) else None,
+            "text": str(warning.message),
+        }
+        for warning in caught
+    ]
+    pipe.write(answer)
+
+
+def explain(error, path):
+    from cbf.errors import CbfError
+
+    if isinstance(error, CbfError):
+        return split_line(str(error), path)
+    if isinstance(error, SystemExit):
+        return {"line": None, "text": "The model stopped the program itself (exit)."}
+    # Not a mistake that CBF knows, so show everything that can help to find it.
+    return {"line": None, "text": "".join(traceback.format_exception(error)).strip()}
+
+
+main()

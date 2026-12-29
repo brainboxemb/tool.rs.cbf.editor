@@ -1,1 +1,62 @@
-# tool.rs.cbf.remote
+# CBF Remote
+
+Write [CBF](https://github.com/brainboxemb/lib.py.cad.cbf) models and see them in SolidCraft
+or MitCAD. It is one program: Python and CBF are inside it.
+
+## Use it
+
+1. Open SolidCraft or MitCAD.
+2. Start `cbf-remote.exe`, and choose the folder with your models.
+3. Click a model in the explorer, choose SolidCraft or MitCAD, and press Run (F5).
+
+The model appears in a new tab of the CAD program. Below the editor you see the volume and
+size of every solid. When there is a mistake in the model, you see the line; click it to go
+there.
+
+- **Your own designs stay as they are.** A run only builds in its own new tab. In SolidCraft,
+  a new run replaces the tab of the last one, unless you changed or saved it. In MitCAD every
+  run adds a tab, because MitCAD has no command to close one.
+- **Run uses the text in the editor**, also when it is not saved yet.
+- **A model is a Python file that uses `cbf` and makes `model`.** The explorer shows its
+  title, or the first sentence of its explanation. The
+  [modeling guide](https://github.com/brainboxemb/lib.py.cad.cbf/blob/main/docs/guide/modeling.md)
+  tells how to write one.
+
+**Get the program.** Every [check on GitHub](../../actions/workflows/check.yml) builds it. Open
+the newest green one and download `cbf-remote-windows`. Windows can warn about it, because the
+program is not signed.
+
+**Does it not find the CAD program?** The message in the window says what to do. In
+SolidCraft the control port must be on; for MitCAD, `mitcad-cli` must be installed.
+See [SolidCraft](docs/architecture/solidcraft.md) and [MitCAD](docs/architecture/mitcad.md).
+
+## Develop it
+
+You need [Rust](https://rustup.rs). CBF is a submodule, so clone with it:
+
+```shell
+git clone --recurse-submodules https://github.com/brainboxemb/tool.rs.cbf.remote
+cargo run -- vendor/cbf/examples
+```
+
+Before a pull request:
+
+```shell
+cargo fmt --check
+cargo clippy --all-targets -- -D warnings
+cargo test
+```
+
+These tests need no CAD program. To also build models in the real windows, open the programs
+and name them. The tests open new designs there and leave some of them open.
+
+```shell
+CBF_REMOTE_CAD=solidcraft,mitcad cargo test --test open_program
+```
+
+- [Architecture](docs/architecture.md): the parts, with a page for every choice.
+- To use a newer CBF, check out that version in `vendor/cbf` and commit the submodule.
+- Do not run `cargo update` without care. RustPython only works with the exact versions of
+  the `rustpython-ruff` packages in `Cargo.lock`.
+
+[MIT license](LICENSE)

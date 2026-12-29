@@ -1,0 +1,197 @@
+//! Find the models in a folder, with their titles.
+//!
+//! ---
+//! architecture: [ARCH-EXPLORER-01]
+
+use std::fs;
+use std::path::{Path, PathBuf};
+
+/// Folders that never hold models of the user, but can be very large.
+const SKIPPED: [&str; 5] = ["build", "dist", "node_modules", "target", "__pycache__"];
+/// A folder inside a folder inside a folder; more is probably not a folder of models.
+const DEEPEST: usize = 12;
+/// A model file is small. This keeps us from reading a very large file.
+const LARGEST: u64 = 1024 * 1024;
+
+/// A model file that was found.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Model {
+    pub title: String,
+    pub path: PathBuf,
+}
+
+/// A folder with models in it, or in one of its folders.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct Folder {
+    pub name: String,
+    pub folders: Vec<Folder>,
+    pub models: Vec<Model>,
+}
+
+impl Folder {
+    /// Look for models in this folder. A folder that we may not read counts as empty.
+    pub fn scan(path: &Path) -> Self {
+        scan(path, 0)
+    }
+
+    pub fn is_empty(&self) -> bool {
+        self.folders.is_empty() && self.models.is_empty()
+    }
+
+    /// Return only the models with this text in their title or path.
+    pub fn filter(&self, text: &str) -> Self {
+        let text = text.trim().to_lowercase();
+        self.keep(&|model| {
+            let path = model.path.to_string_lossy().to_lowercase();
+            path.contains(&text) || model.title.to_lowercase().contains(&text)
+        })
+    }
+
+    fn keep(&self, wanted: &dyn Fn(&Model) -> bool) -> Self {
+        let folders = self.folders.iter().map(|folder| folder.keep(wanted));
+        Self {
+            name: self.name.clone(),
+            folders: folders.filter(|folder| !folder.is_empty()).collect(),
+            models: self.models.iter().filter(|m| wanted(m)).cloned().collect(),
+        }
+    }
+}
+
+fn scan(path: &Path, depth: usize) -> Folder {
+    let mut result = Folder { name: name_of(path), ..Folder::default() };
+    for entry in fs::read_dir(path).into_iter().flatten().flatten() {
+        let path = entry.path();
+        // This does not follow links, so a link to a folder above cannot make a circle.
+        let Ok(kind) = entry.file_type() else {
+            continue;
+        };
+        if kind.is_dir() && depth < DEEPEST && !is_skipped(&path) {
+            add(&mut result, scan(&path, depth + 1));
+        } else if kind.is_file() && path.extension().is_some_and(|ending| ending == "py") {
+            result.models.extend(read_model(path));
+        }
+    }
+    result.folders.sort_by_key(|folder| folder.name.to_lowercase());
+    result.models.sort_by_key(|model| model.title.to_lowercase());
+    result
+}
+
+/// Add a folder. In the catalog every model has a folder of its own, and then the folder
+/// says nothing that the title does not say, so only the model is shown.
+fn add(parent: &mut Folder, mut folder: Folder) {
+    if folder.folders.is_empty() && folder.models.len() == 1 {
+        parent.models.append(&mut folder.models);
+    } else if !folder.is_empty() {
+        parent.folders.push(folder);
+    }
+}
+
+fn is_skipped(path: &Path) -> bool {
+    let name = name_of(path);
+    // A Python environment can have any name, but it always has this file.
+    name.starts_with('.') || SKIPPED.contains(&&*name) || path.join("pyvenv.cfg").exists()
+}
+
+fn name_of(path: &Path) -> String {
+    let name = path.file_name().unwrap_or(path.as_os_str());
+    name.to_string_lossy().into_owned()
+}
+
+fn read_model(path: PathBuf) -> Option<Model> {
+    if fs::metadata(&path).ok()?.len() > LARGEST {
+        return None;
+    }
+    let text = fs::read_to_string(&path).ok()?;
+    is_model(&text)
+        .then(|| Model { title: title(&text).unwrap_or_else(|| name_of(&path)), path })
+}
+
+/// A model file imports CBF, and names its final shape `model`.
+fn is_model(text: &str) -> bool {
+    let imports =
+        |line: &str| line.starts_with("from cbf") || line.starts_with("import cbf");
+    let names = |line: &str| {
+        let rest = line.strip_prefix("model").unwrap_or_default().trim_start();
+        rest.starts_with(':') || (rest.starts_with('=') && !rest.starts_with("=="))
+    };
+    text.lines().any(imports) && text.lines().any(names)
+}
+
+/// Return the `title` of the header, or else the first line of the text above the model.
+fn title(text: &str) -> Option<String> {
+    let text = text.trim_start_matches('\u{feff}').trim_start();
+    let quotes = ["\"\"\"", "'''"].into_iter().find(|q| text.starts_with(q))?;
+    let (docstring, _) = text[quotes.len()..].split_once(quotes)?;
+    let mut parts = docstring.splitn(2, "\n---");
+    let first = parts.next()?.trim().lines().next().unwrap_or_default();
+    let header = parts.next().unwrap_or_default();
+    let named = header.lines().find_map(|line| line.strip_prefix("title:"));
+    let title = named.unwrap_or(first.trim_end_matches('.'));
+    let title = title.trim().trim_matches(['"', '\'']);
+    (!title.is_empty()).then(|| title.into())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    const PLATE: &str =
+        "\"\"\"A plate.\n\"\"\"\nfrom cbf import Box\nmodel = Box(1, 2, 3)\n";
+
+    fn write(folder: &Path, files: &[(&str, &str)]) {
+        for (name, text) in files {
+            let path = folder.join(name);
+            fs::create_dir_all(path.parent().unwrap()).unwrap();
+            fs::write(path, text).unwrap();
+        }
+    }
+
+    /// A folder also holds tests and tools. Only files that give a shape are shown, so that a
+    /// click on a line in the explorer always gives something to run.
+    #[test]
+    fn only_models_are_found() {
+        assert!(is_model(PLATE));
+        assert!(is_model("import cbf\nmodel: cbf.Solid = cbf.Box(1, 2, 3)"));
+        assert!(!is_model("from cbf import Box\nmodels = [Box(1, 2, 3)]"));
+        assert!(!is_model("from cbf import Box\nmodel == 3"));
+        assert!(!is_model("model = 3"));
+    }
+
+    /// The catalog gives a model a title in its header. The examples of CBF only have a
+    /// sentence. A file without any text is shown by its name.
+    #[test]
+    fn a_title_comes_from_the_header_or_the_first_sentence() {
+        let header = "\"\"\"A hook with a slope.\n\nMore.\n\n---\ntitle: Wall hook\nsource: x\n\"\"\"";
+        assert_eq!(title(header).as_deref(), Some("Wall hook"));
+        assert_eq!(title(PLATE).as_deref(), Some("A plate"));
+        assert_eq!(title("from cbf import Box"), None);
+        assert_eq!(title("\"\"\"\"\"\""), None);
+    }
+
+    /// The tree shows folders with several models. A folder with only one model disappears,
+    /// and so do the folders of Git, Python and build tools.
+    #[test]
+    fn the_tree_has_no_needless_folders() {
+        let place = tempfile::tempdir().unwrap();
+        write(
+            place.path(),
+            &[
+                ("models/hook/model.py", PLATE),
+                ("models/knob/model.py", PLATE),
+                ("models/knob/README.md", "text"),
+                ("tests/test_models.py", "model = 3"),
+                (".git/model.py", PLATE),
+                ("env/pyvenv.cfg", ""),
+                ("env/lib/model.py", PLATE),
+                ("build/model.py", PLATE),
+            ],
+        );
+        let found = Folder::scan(place.path());
+        assert!(found.models.is_empty());
+        assert_eq!(found.folders.len(), 1);
+        assert_eq!(found.folders[0].name, "models");
+        assert_eq!(found.folders[0].models.len(), 2);
+        assert_eq!(found.filter("KNOB ").folders[0].models.len(), 1);
+        assert!(found.filter("nothing").is_empty());
+    }
+}

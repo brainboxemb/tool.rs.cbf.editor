@@ -1,0 +1,29 @@
+[package]
+name = "cbf-remote"
+version = "0.1.0"
+description = "Write CBF models and see them in SolidCraft."
+edition = "2024"
+license = "MIT"
+publish = false
+
+[dependencies]
+eframe = { version = "0.38.1", default-features = false, features = ["default_fonts", "glow", "persistence", "system_fonts", "wayland", "x11"] }
+egui_extras = "0.38.1"
+rfd = "0.17"
+rustpython-pylib = { version = "0.6.0", features = ["freeze-stdlib"] }
+rustpython-stdlib = { version = "0.6.0", default-features = false, features = ["compiler", "host_env"] }
+rustpython-vm = { version = "0.6.0", default-features = false, features = ["compiler", "encodings", "host_env", "importlib", "stdio"] }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+
+[dev-dependencies]
+egui_kittest = { version = "0.38.1", features = ["eframe"] }
+tempfile = "3"
+
+# The Python inside the program is slow without this, also while developing.
+[profile.dev.package."*"]
+opt-level = 1
+debug = false
+
+[profile.release]
+strip = true
