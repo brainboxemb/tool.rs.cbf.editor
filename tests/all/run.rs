@@ -61,6 +61,7 @@ fn a_refusal_keeps_its_reason() {
     let report = run(&cad, BOX);
     let problem = report.problem.unwrap();
     assert!(problem.text.contains("too thin"));
+    assert_eq!(problem.line, Some(2));
     assert!(report.has_design);
     let last = report.exchanges.last().unwrap();
     assert_eq!((last.name.as_str(), last.builds), ("solid.box", true));
