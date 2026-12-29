@@ -14,6 +14,7 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::{Receiver, TryRecvError, channel};
 use std::sync::{Arc, Mutex};
 use std::thread;
+use std::time::{Duration, Instant};
 
 /// How much of what a model prints we keep. A model that never stops can print forever.
 const MOST_OUTPUT: usize = 64 * 1024;
@@ -59,6 +60,9 @@ pub struct Exchange {
     pub error: Option<String>,
     /// Whether it can change the design. Otherwise CBF only asks something.
     pub builds: bool,
+    /// How long the CAD program worked on it. CBF can count two commands as one.
+    #[serde(skip)]
+    pub took: Duration,
 }
 
 /// How a run ended.
@@ -317,19 +321,24 @@ where
         "path": job.path.to_string_lossy(),
         "text": job.text,
     }))?;
+    let mut took = Duration::ZERO;
     for line in BufReader::new(stdout).lines() {
         let line = line.map_err(|_| ENDED)?;
         let message = serde_json::from_str(&line)
             .map_err(|error| format!("Python gave an unknown answer: {error}."))?;
         match message {
             Message::Command { command, params } => {
+                let start = Instant::now();
                 let answer = match design.run(&command, &params, &|| stop.is_stopped()) {
                     Ok(result) => json!({"result": result}),
                     Err(error) => json!({"error": error}),
                 };
+                took += start.elapsed();
                 send(answer)?;
             }
-            Message::Done { done } => exchanges.push(done),
+            Message::Done { done } => {
+                exchanges.push(Exchange { took: std::mem::take(&mut took), ..done });
+            }
             Message::End { solids, problem, warnings } => {
                 return Ok(Report { solids, problem, warnings, ..Report::default() });
             }

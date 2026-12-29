@@ -5,7 +5,7 @@
 
 use crate::pretend::Pretend;
 use cbf_remote::window::Window;
-use eframe::egui::accesskit::Role;
+use eframe::egui::{self, accesskit::Role};
 use egui_kittest::Harness;
 use egui_kittest::kittest::{Queryable, by};
 use egui_phosphor::regular as icons;
@@ -180,11 +180,18 @@ fn the_commands_of_a_run_can_be_seen() {
     screen.wait_for("1 solid");
     assert!(!screen.shows("solid.box"));
     screen.click("Commands");
-    assert!(screen.shows("solid.box"));
-    // The answer is a line of its own, so nobody has to open the command to read it.
-    assert!(screen.shows("created_bodies"));
-    assert!(!screen.shows("document.inspect"));
-    screen.harness.get_by_label("Show questions too").click();
-    screen.harness.run_steps(3);
     assert!(screen.shows("document.inspect"));
+    screen.click("Builds");
+    assert!(!screen.shows("document.inspect"));
+    // Everything about a command is beside the list, after a click on its line.
+    screen.harness.get_by_label("solid.box").click();
+    screen.harness.run_steps(3);
+    let answer = screen.harness.query_all_by_label("Answer").count();
+    assert_eq!(answer, 1);
+    assert!(screen.shows("created_bodies:"));
+    // The arrow keys walk through the list, here from the only command that builds.
+    screen.click("All");
+    screen.harness.key_press(egui::Key::ArrowDown);
+    screen.harness.run_steps(3);
+    assert!(screen.shows("asks, "));
 }

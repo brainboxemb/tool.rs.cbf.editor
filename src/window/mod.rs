@@ -6,6 +6,7 @@
 //! ---
 //! architecture: [ARCH-WINDOW-01]
 
+mod commands;
 mod editor;
 mod explorer;
 mod question;
