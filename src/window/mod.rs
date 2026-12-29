@@ -16,6 +16,7 @@ use crate::document::{Documents, Result};
 use crate::explorer::Folder;
 use crate::model::{Job, Run};
 use eframe::egui::{self, Key, KeyboardShortcut, Modifiers};
+use egui_phosphor::regular as icons;
 use question::Question;
 use std::path::PathBuf;
 use std::sync::mpsc::{Receiver, channel};
@@ -24,6 +25,7 @@ use std::thread;
 /// The names of what we remember for the next time.
 const FOLDER: &str = "folder";
 const PROGRAM: &str = "program";
+const LINE_NUMBERS: &str = "line_numbers";
 
 const NEW: KeyboardShortcut = KeyboardShortcut::new(Modifiers::COMMAND, Key::N);
 const OPEN: KeyboardShortcut = KeyboardShortcut::new(Modifiers::COMMAND, Key::O);
@@ -79,6 +81,7 @@ pub struct Window {
     /// The run that is busy.
     run: Option<Busy>,
     question: Option<Question>,
+    line_numbers: bool,
     /// The line that the editor must show next.
     go_to: Option<usize>,
     had_focus: bool,
@@ -92,6 +95,11 @@ impl Window {
         let folder = stored.map(PathBuf::from).filter(|folder| folder.is_dir());
         let program = context.storage.and_then(|storage| storage.get_string(PROGRAM));
         let program = program.and_then(|name| Program::from_backend(&name));
+        let stored = context.storage.and_then(|storage| storage.get_string(LINE_NUMBERS));
+        let line_numbers = stored.as_deref() != Some("false");
+        let mut fonts = egui::FontDefinitions::default();
+        egui_phosphor::add_to_fonts(&mut fonts, egui_phosphor::Variant::Regular);
+        context.egui_ctx.set_fonts(fonts);
         let mut window = Self {
             documents: Documents::default(),
             folder,
@@ -102,6 +110,7 @@ impl Window {
             program: program.unwrap_or_default(),
             run: None,
             question: None,
+            line_numbers,
             go_to: None,
             had_focus: true,
             may_quit: false,
@@ -316,23 +325,42 @@ impl Window {
     fn toolbar(&mut self, ui: &mut egui::Ui) -> Vec<Action> {
         let has_file = self.documents.active().is_some();
         let mut actions = Vec::new();
-        let mut button = |ui: &mut egui::Ui, text: &str, key, enabled, action| {
-            let mut button = egui::Button::new(text);
+        let mut button = |ui: &mut egui::Ui, (icon, text), key, enabled, action| {
+            let mut button =
+                ui.add_enabled(enabled, egui::Button::new(icon_text(icon, text)));
             if let Some(key) = key {
-                button = button.shortcut_text(ui.ctx().format_shortcut(key));
+                button = button.on_hover_text(ui.ctx().format_shortcut(key));
             }
-            if ui.add_enabled(enabled, button).clicked() {
+            if button.clicked() {
                 actions.push(action);
             }
         };
         egui::Panel::top("toolbar").show(ui, |ui| {
             ui.horizontal(|ui| {
-                button(ui, "Open folder…", None, true, Action::ChooseFolder);
+                button(
+                    ui,
+                    (icons::FOLDER_OPEN, "Open folder…"),
+                    None,
+                    true,
+                    Action::ChooseFolder,
+                );
                 ui.separator();
-                button(ui, "New", Some(&NEW), true, Action::New);
-                button(ui, "Open…", Some(&OPEN), true, Action::ChooseFile);
-                button(ui, "Save", Some(&SAVE), has_file, Action::Save);
-                button(ui, "Save as…", None, has_file, Action::SaveAs);
+                button(ui, (icons::FILE_PLUS, "New"), Some(&NEW), true, Action::New);
+                button(ui, (icons::FILE, "Open…"), Some(&OPEN), true, Action::ChooseFile);
+                button(
+                    ui,
+                    (icons::FLOPPY_DISK, "Save"),
+                    Some(&SAVE),
+                    has_file,
+                    Action::Save,
+                );
+                button(
+                    ui,
+                    (icons::FLOPPY_DISK_BACK, "Save as…"),
+                    None,
+                    has_file,
+                    Action::SaveAs,
+                );
                 ui.separator();
                 let is_busy = self.run.is_some();
                 ui.label("Build in");
@@ -341,23 +369,38 @@ impl Window {
                         ui.selectable_value(&mut self.program, program, program.name());
                     }
                 });
-                button(ui, "Run", Some(&RUN), has_file && !is_busy, Action::Run);
-                button(ui, "Stop", None, is_busy, Action::Stop);
+                button(
+                    ui,
+                    (icons::PLAY, "Run"),
+                    Some(&RUN),
+                    has_file && !is_busy,
+                    Action::Run,
+                );
+                button(ui, (icons::STOP, "Stop"), None, is_busy, Action::Stop);
                 let right = egui::Layout::right_to_left(egui::Align::Center);
-                ui.with_layout(right, theme_button);
+                ui.with_layout(right, |ui| {
+                    theme_button(ui);
+                    ui.toggle_value(&mut self.line_numbers, icons::LIST_NUMBERS)
+                        .on_hover_text("Line numbers");
+                });
             });
         });
         actions
     }
 }
 
-/// A button with the name of the other theme.
+/// Put an icon in front of a text.
+fn icon_text(icon: &str, text: &str) -> String {
+    format!("{icon} {text}")
+}
+
+/// A button that goes to the other theme.
 fn theme_button(ui: &mut egui::Ui) {
-    let (name, other) = match ui.ctx().theme() {
-        egui::Theme::Dark => ("Light", egui::Theme::Light),
-        egui::Theme::Light => ("Dark", egui::Theme::Dark),
+    let (icon, name, other) = match ui.ctx().theme() {
+        egui::Theme::Dark => (icons::SUN, "Light colors", egui::Theme::Light),
+        egui::Theme::Light => (icons::MOON, "Dark colors", egui::Theme::Dark),
     };
-    if ui.button(name).clicked() {
+    if ui.button(icon).on_hover_text(name).clicked() {
         ui.ctx().set_theme(other);
     }
 }
@@ -382,8 +425,9 @@ impl eframe::App for Window {
             let program = busy.map(|(_, program)| program);
             actions.extend(result::show(ui, document, program));
         }
-        let go_to = self.go_to.take();
-        actions.extend(editor::show(ui, &mut self.documents, go_to));
+        let view =
+            editor::View { line_numbers: self.line_numbers, go_to: self.go_to.take() };
+        actions.extend(editor::show(ui, &mut self.documents, &view));
         if let Some(question) = &self.question
             && let Some(answer) = question.show(&context)
         {
@@ -396,6 +440,7 @@ impl eframe::App for Window {
     }
 
     fn save(&mut self, storage: &mut dyn eframe::Storage) {
+        storage.set_string(LINE_NUMBERS, self.line_numbers.to_string());
         storage.set_string(PROGRAM, self.program.backend().into());
         if let Some(folder) = &self.folder {
             storage.set_string(FOLDER, folder.to_string_lossy().into_owned());

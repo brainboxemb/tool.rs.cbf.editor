@@ -1,10 +1,10 @@
-//! Put the Python files of CBF in the program.
+//! Put the Python files of CBF in the program, and on Windows its icon and version.
 //!
-//! It writes a table with the path and the text of every file in `vendor/cbf/src`, which
+//! For CBF it writes a table with the path and the text of every file in `vendor/cbf/src`, which
 //! `src/model/worker.rs` gives to the Python inside the program.
 //!
 //! ---
-//! architecture: [ARCH-PYTHON-01]
+//! architecture: [ARCH-PYTHON-01, ARCH-WINDOW-01]
 
 use std::path::{Path, PathBuf};
 use std::{env, fs};
@@ -31,6 +31,15 @@ fn main() {
     table.push(']');
     let out = PathBuf::from(env::var_os("OUT_DIR").unwrap());
     fs::write(out.join("cbf_files.rs"), table).unwrap();
+
+    #[cfg(windows)]
+    {
+        println!("cargo:rerun-if-changed=assets/icon.ico");
+        let mut resource = winresource::WindowsResource::new();
+        // The name and the version come from `Cargo.toml`.
+        resource.set_icon("assets/icon.ico").set("ProductName", "CBF Remote");
+        resource.compile().unwrap();
+    }
 }
 
 fn collect(folder: &Path, files: &mut Vec<PathBuf>) {

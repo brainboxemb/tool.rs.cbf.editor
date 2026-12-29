@@ -8,17 +8,21 @@
 
 use cbf_remote::model::{Run, worker};
 use cbf_remote::window::Window;
-use eframe::egui;
+use eframe::{egui, icon_data};
 use std::path::PathBuf;
+
+const TITLE: &str = concat!("CBF Remote ", env!("CARGO_PKG_VERSION"));
 
 fn main() -> eframe::Result {
     let argument = std::env::args_os().nth(1);
     if argument.as_deref() == Some(worker::ARGUMENT.as_ref()) {
         std::process::exit(worker::main());
     }
+    let icon = icon_data::from_png_bytes(include_bytes!("../assets/icon.png"));
     let options = eframe::NativeOptions {
         viewport: egui::ViewportBuilder::default()
-            .with_title("CBF Remote")
+            .with_title(TITLE)
+            .with_icon(icon.expect("the icon is a good file"))
             .with_inner_size([1100.0, 720.0])
             .with_min_inner_size([640.0, 400.0]),
         ..Default::default()

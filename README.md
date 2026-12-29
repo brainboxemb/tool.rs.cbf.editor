@@ -16,6 +16,7 @@ there.
 - **Your own designs stay as they are.** A run only builds in its own new tab. In SolidCraft,
   a new run replaces the tab of the last one, unless you changed or saved it. In MitCAD every
   run adds a tab, because MitCAD has no command to close one.
+- **The button with the numbered list** shows or hides the line numbers.
 - **Run uses the text in the editor**, also when it is not saved yet.
 - **A model is a Python file that uses `cbf` and makes `model`.** The explorer shows its
   title, or the first sentence of its explanation. The
@@ -56,8 +57,11 @@ CBF_REMOTE_CAD=solidcraft,mitcad cargo test open_program
 
 - [Architecture](docs/architecture.md): the parts, with a page for every choice.
 - [Fast builds](docs/architecture/build.md): read this before you change a dependency or a workflow.
+- The title of the window shows the version. Raise it in `Cargo.toml` with every change that
+  people can notice.
 - To use a newer CBF, check out that version in `vendor/cbf` and commit the submodule.
 - Do not run `cargo update` without care. RustPython only works with the exact versions of
   the `rustpython-ruff` packages in `Cargo.lock`.
 
-[MIT license](LICENSE)
+[MIT license](LICENSE). The icons in the window are from [Phosphor](https://phosphoricons.com), also
+with the MIT license.

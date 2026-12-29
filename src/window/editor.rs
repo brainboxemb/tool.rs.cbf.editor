@@ -8,14 +8,18 @@ use crate::document::{Document, Documents};
 use eframe::egui::text::{CCursor, CCursorRange};
 use eframe::egui::{self, Align, Align2, Color32, FontId, Rect, TextStyle, Vec2};
 use egui_extras::syntax_highlighting::{CodeTheme, highlight};
+use egui_phosphor::regular as icons;
 use std::sync::Arc;
 
-/// Draw the editor. `go_to` is a line that must come into view, with the cursor on it.
-pub fn show(
-    ui: &mut egui::Ui,
-    documents: &mut Documents,
-    go_to: Option<usize>,
-) -> Option<Action> {
+/// How the user wants to see the text.
+pub struct View {
+    pub line_numbers: bool,
+    /// A line that must come into view, with the cursor on it.
+    pub go_to: Option<usize>,
+}
+
+/// Draw the editor.
+pub fn show(ui: &mut egui::Ui, documents: &mut Documents, view: &View) -> Option<Action> {
     let mut action = None;
     egui::CentralPanel::default().show(ui, |ui| {
         if documents.all.is_empty() {
@@ -26,7 +30,7 @@ pub fn show(
         ui.separator();
         if let Some(document) = documents.active() {
             // Each file keeps its own place, cursor and undo.
-            ui.push_id(document.id, |ui| text(ui, document, go_to));
+            ui.push_id(document.id, |ui| text(ui, document, view));
         }
     });
     action
@@ -46,7 +50,7 @@ fn tabs(ui: &mut egui::Ui, documents: &mut Documents) -> Option<Action> {
             if let Some(path) = &document.path {
                 tab.on_hover_text(path.display().to_string());
             }
-            let close = ui.small_button("×").on_hover_text("Close this file");
+            let close = ui.small_button(icons::X).on_hover_text("Close this file");
             if close.clicked() {
                 action = Some(Action::Close(document.id));
             }
@@ -56,11 +60,13 @@ fn tabs(ui: &mut egui::Ui, documents: &mut Documents) -> Option<Action> {
     action
 }
 
-fn text(ui: &mut egui::Ui, document: &mut Document, go_to: Option<usize>) {
+fn text(ui: &mut egui::Ui, document: &mut Document, view: &View) {
     let font = TextStyle::Monospace.resolve(ui.style());
     let digits = document.text.split('\n').count().to_string().len().max(3);
     let digit = ui.fonts_mut(|fonts| fonts.glyph_width(&font, '0'));
-    let gutter = digit * digits as f32 + 16.0;
+    let gutter = if view.line_numbers { digit * digits as f32 + 16.0 } else { 4.0 };
+    // The margin must be in the frame. The editor ignores its own margin when it has a frame.
+    let margin = egui::Margin { left: gutter as i8, ..egui::Margin::same(4) };
     let theme = CodeTheme::from_memory(ui.ctx(), ui.style());
     let mut layouter = |ui: &egui::Ui, text: &dyn egui::TextBuffer, _: f32| {
         let mut job = highlight(ui.ctx(), ui.style(), &theme, text.as_str(), "py");
@@ -74,18 +80,19 @@ fn text(ui: &mut egui::Ui, document: &mut Document, go_to: Option<usize>) {
         let mut output = egui::TextEdit::multiline(&mut document.text)
             .id_salt("text")
             .code_editor()
-            .frame(egui::Frame::NONE)
-            .margin(egui::Margin { left: gutter as i8, ..egui::Margin::same(4) })
+            .frame(egui::Frame::NONE.inner_margin(margin))
             .min_size(size)
             .desired_width(size.x)
             .layouter(&mut layouter)
             .show(ui);
         let lines = Lines { galley: Arc::clone(&output.galley), start: output.galley_pos };
-        lines.draw_numbers(ui, font, digit);
+        if view.line_numbers {
+            lines.draw_numbers(ui, font, digit);
+        }
         if let Some(line) = problem_line(document) {
             lines.mark(ui, line, ui.visuals().error_fg_color);
         }
-        if let Some(line) = go_to {
+        if let Some(line) = view.go_to {
             ui.scroll_to_rect(lines.rect(line), Some(Align::Center));
             let cursor = CCursor::new(start_of(&document.text, line));
             let range = Some(CCursorRange::one(cursor));

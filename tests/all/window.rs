@@ -8,6 +8,7 @@ use cbf_remote::window::Window;
 use eframe::egui::accesskit::Role;
 use egui_kittest::Harness;
 use egui_kittest::kittest::{Queryable, by};
+use egui_phosphor::regular as icons;
 use std::fs;
 use std::path::PathBuf;
 use std::time::{Duration, Instant};
@@ -55,7 +56,10 @@ impl Screen {
     }
 
     fn click(&mut self, text: &str) {
-        let button = by().role(Role::Button).label_contains(text);
+        let button = by().role(Role::Button).predicate(|node| {
+            // An icon can stand before the text.
+            node.label().is_some_and(|label| label.ends_with(text))
+        });
         self.harness.get(button).click();
         self.harness.run_steps(3);
     }
@@ -83,7 +87,7 @@ fn choose_a_model_and_run_it() {
     let mut screen = Screen::new();
     screen.click("Wall hook");
     assert!(screen.shows("hook/model.py"));
-    screen.click("Run F5");
+    screen.click("Run");
     screen.wait_for("1 solid");
     assert!(screen.shows("24000.00"));
     assert!(screen.shows("20 × 30 × 40"));
@@ -94,7 +98,7 @@ fn choose_a_model_and_run_it() {
 fn a_mistake_shows_its_line() {
     let mut screen = Screen::new();
     screen.click("Star knob");
-    screen.click("Run F5");
+    screen.click("Run");
     screen.wait_for("greater than 0");
     assert!(screen.shows("Line 7"));
     assert!(!screen.shows("changed after this run"));
@@ -123,11 +127,11 @@ fn closing_a_changed_file_asks_first() {
     screen.click("Wall hook");
     screen.type_text("#");
     assert!(screen.shows("model.py *"));
-    screen.click("×");
+    screen.click(icons::X);
     assert!(screen.shows("Close it anyway?"));
     screen.click("Cancel");
     assert!(screen.shows("model.py *"));
-    screen.click("×");
+    screen.click(icons::X);
     screen.click("Close without saving");
     assert!(!screen.shows("model.py *"));
     assert_eq!(fs::read_to_string(screen.file("hook")).unwrap(), HOOK);
@@ -141,10 +145,27 @@ fn saving_over_a_change_elsewhere_asks_first() {
     screen.click("Wall hook");
     screen.type_text("#");
     fs::write(screen.file("hook"), "theirs").unwrap();
-    screen.click("Save Ctrl");
+    screen.click("Save");
     assert!(screen.shows("Another program changed"));
     assert_eq!(fs::read_to_string(screen.file("hook")).unwrap(), "theirs");
     screen.click("Save my text");
     let saved = fs::read_to_string(screen.file("hook")).unwrap();
     assert!(saved.contains("Wall hook") && saved.contains('#'));
+}
+
+/// The numbers stand left of the text, so the text must make room for them. Without that, they
+/// are there but nobody sees them.
+#[test]
+fn line_numbers_get_room_and_can_go() {
+    let mut screen = Screen::new();
+    screen.click("Wall hook");
+    let left = |screen: &Screen| {
+        let runs = screen.harness.query_all_by_role(Role::TextRun);
+        let run =
+            runs.filter(|run| run.value().is_some_and(|text| text.contains("A hook")));
+        run.map(|run| run.rect().left()).next().unwrap()
+    };
+    let with_numbers = left(&screen);
+    screen.click(icons::LIST_NUMBERS);
+    assert!(left(&screen) + 20.0 < with_numbers);
 }
