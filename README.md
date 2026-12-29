@@ -3,6 +3,13 @@
 Write [CBF](https://github.com/brainboxemb/lib.py.cad.cbf) models and see them in SolidCraft
 or MitCAD. It is one program: Python and CBF are inside it.
 
+![The window: models on the left, the editor, and below it the commands of the last run](docs/images/window.png)
+
+- **[CBF](https://github.com/brainboxemb/lib.py.cad.cbf)** is the Python library that the models
+  use, with a guide and short examples.
+- **[CBF catalog](https://github.com/brainboxemb/catalog.cad.cbf)** has complete models. You can
+  open its `models` folder in this program.
+
 ## Use it
 
 1. Open SolidCraft or MitCAD.
