@@ -3,12 +3,12 @@
 //! ---
 //! architecture: [ARCH-WINDOW-01]
 
-use super::Action;
+use super::{Action, colors};
 use crate::api::Command;
 use crate::document::{Document, Documents};
 use eframe::egui::text::{CCursor, CCursorRange};
 use eframe::egui::{self, Align, Align2, Color32, FontId, Rect, TextStyle, Vec2};
-use egui_extras::syntax_highlighting::{CodeTheme, highlight};
+use egui_extras::syntax_highlighting::highlight;
 use egui_phosphor::regular as icons;
 use std::sync::Arc;
 
@@ -22,7 +22,7 @@ pub struct View {
 /// Draw the editor.
 pub fn show(ui: &mut egui::Ui, documents: &Documents, view: &View) -> Vec<Action> {
     let mut actions = Vec::new();
-    egui::CentralPanel::default().show(ui, |ui| {
+    egui::CentralPanel::default().frame(colors::of(ui).paper()).show(ui, |ui| {
         if documents.all.is_empty() {
             ui.weak("Choose a model on the left, or start a new one.");
             return;
@@ -75,7 +75,7 @@ fn text(ui: &mut egui::Ui, document: &Document, view: &View) -> Option<Action> {
     let gutter = if view.line_numbers { digit * digits as f32 + 16.0 } else { 4.0 };
     // The margin must be in the frame. The editor ignores its own margin when it has a frame.
     let margin = egui::Margin { left: gutter as i8, ..egui::Margin::same(4) };
-    let theme = CodeTheme::from_memory(ui.ctx(), ui.style());
+    let theme = colors::of(ui).code(ui.visuals().dark_mode);
     let mut layouter = |ui: &egui::Ui, text: &dyn egui::TextBuffer, _: f32| {
         let mut job = highlight(ui.ctx(), ui.style(), &theme, text.as_str(), "py");
         // One line of the file is one line on the screen, so that the numbers are right.

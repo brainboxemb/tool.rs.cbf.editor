@@ -3,7 +3,8 @@
 //! ---
 //! architecture: [ARCH-WINDOW-01, ARCH-EXPLORER-01]
 
-use super::{Action, icon_text};
+use super::Action;
+use super::colors::{self, icon_text};
 use crate::api::Command;
 use crate::explorer::{Folder, Model};
 use eframe::egui::{self, RichText};
@@ -29,7 +30,12 @@ impl Explorer<'_> {
         let Some(folder) = self.folder else {
             ui.label("Open a folder to see the CBF models in it.");
             return ui
-                .button(icon_text(icons::FOLDER_OPEN, "Choose a folder…"))
+                .button(icon_text(
+                    ui,
+                    icons::FOLDER_OPEN,
+                    colors::of(ui).amber,
+                    "Choose a folder…",
+                ))
                 .clicked()
                 .then_some(Action::ChooseFolder);
         };
@@ -73,11 +79,16 @@ impl Explorer<'_> {
         action: &mut Option<Action>,
     ) {
         for inside in &folder.folders {
-            egui::CollapsingHeader::new(icon_text(icons::FOLDER, &inside.name))
-                .id_salt(&inside.name)
-                .default_open(true)
-                .open(open.then_some(true))
-                .show(ui, |ui| self.show_folder(ui, inside, open, action));
+            egui::CollapsingHeader::new(icon_text(
+                ui,
+                icons::FOLDER,
+                colors::of(ui).amber,
+                &inside.name,
+            ))
+            .id_salt(&inside.name)
+            .default_open(true)
+            .open(open.then_some(true))
+            .show(ui, |ui| self.show_folder(ui, inside, open, action));
         }
         for model in &folder.models {
             if self.show_model(ui, model) {
@@ -88,7 +99,10 @@ impl Explorer<'_> {
 
     fn show_model(&self, ui: &mut egui::Ui, model: &Model) -> bool {
         let is_active = self.active.as_ref() == Some(&model.path);
-        let title = icon_text(icons::CUBE, &model.title);
+        // On the blue of the chosen line, a blue icon would be gone.
+        let blue = colors::of(ui).blue;
+        let color = if is_active { egui::Color32::PLACEHOLDER } else { blue };
+        let title = icon_text(ui, icons::CUBE, color, &model.title);
         let line = ui.add(egui::Button::selectable(is_active, title));
         line.on_hover_text(model.path.display().to_string()).clicked()
     }

@@ -17,5 +17,7 @@ types something, they return an `Action`. That is nearly always a
   threads, and the session takes over the result when it is ready.
 - **Drawing and doing go together.** The window keeps the session from the start of drawing until
   its commands are done. So an assistant cannot change the text between a key and its effect.
+- **All colors are in one file**, `src/window/colors.rs`, for the dark and the light theme. A test
+  checks that every text differs enough from what is behind it.
 
 The tests use the window without a screen, by the texts on the buttons.

@@ -5,6 +5,7 @@
 //! ---
 //! architecture: [ARCH-WINDOW-01, ARCH-MCP-01]
 
+use super::colors;
 use crate::api::assistants::{self, Assistant, State};
 use crate::api::port::Port;
 use crate::session::Shared;
@@ -161,7 +162,11 @@ impl Settings {
                         ("Starts CBF Editor from another place", "Connect")
                     }
                 };
-                ui.label(text);
+                if *state == State::Connected {
+                    ui.colored_label(colors::of(ui).green, text);
+                } else {
+                    ui.label(text);
+                }
                 if ui.button(action).clicked() {
                     chosen = Some((one.clone(), *state));
                 }

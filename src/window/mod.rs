@@ -6,6 +6,7 @@
 //! ---
 //! architecture: [ARCH-WINDOW-01, ARCH-COMMAND-01]
 
+mod colors;
 mod commands;
 mod editor;
 mod explorer;
@@ -16,6 +17,7 @@ mod settings;
 use crate::api::{Command, port};
 use crate::cad::Program;
 use crate::session::{Refusal, Session, Shared, Start};
+use colors::Colors;
 use eframe::egui::{self, Key, KeyboardShortcut, Modifiers};
 use egui_phosphor::regular as icons;
 use question::Question;
@@ -66,6 +68,7 @@ impl Window {
         let mut fonts = egui::FontDefinitions::default();
         egui_phosphor::add_to_fonts(&mut fonts, egui_phosphor::Variant::Regular);
         context.egui_ctx.set_fonts(fonts);
+        colors::install(&context.egui_ctx);
         let screen = context.egui_ctx.clone();
         let session = Session::new(start, Arc::new(move || screen.request_repaint()));
         let mut window = Self {
@@ -218,9 +221,9 @@ impl Window {
         let (has_file, file) = (file.is_some(), file.unwrap_or_default());
         let mut program = session.program();
         let mut actions = Vec::new();
-        let mut button = |ui: &mut egui::Ui, (icon, text), key, enabled, action| {
-            let mut button =
-                ui.add_enabled(enabled, egui::Button::new(icon_text(icon, text)));
+        let mut button = |ui: &mut egui::Ui, (icon, color, text), key, enabled, action| {
+            let text = colors::icon_text(ui, icon, color, text);
+            let mut button = ui.add_enabled(enabled, egui::Button::new(text));
             if let Some(key) = key {
                 button = button.on_hover_text(ui.ctx().format_shortcut(key));
             }
@@ -228,22 +231,36 @@ impl Window {
                 actions.push(action);
             }
         };
-        egui::Panel::top("toolbar").show(ui, |ui| {
+        let Colors { blue, green, red, amber, .. } = *colors::of(ui);
+        let panel = egui::Panel::top("toolbar").frame(colors::of(ui).toolbar());
+        panel.show(ui, |ui| {
             ui.horizontal(|ui| {
                 button(
                     ui,
-                    (icons::FOLDER_OPEN, "Open folder…"),
+                    (icons::FOLDER_OPEN, amber, "Open folder…"),
                     None,
                     true,
                     Action::ChooseFolder,
                 );
                 ui.separator();
-                button(ui, (icons::FILE_PLUS, "New"), Some(&NEW), true, new());
-                button(ui, (icons::FILE, "Open…"), Some(&OPEN), true, Action::ChooseFile);
-                button(ui, (icons::FLOPPY_DISK, "Save"), Some(&SAVE), has_file, save(file));
+                button(ui, (icons::FILE_PLUS, green, "New"), Some(&NEW), true, new());
                 button(
                     ui,
-                    (icons::FLOPPY_DISK_BACK, "Save as…"),
+                    (icons::FILE, blue, "Open…"),
+                    Some(&OPEN),
+                    true,
+                    Action::ChooseFile,
+                );
+                button(
+                    ui,
+                    (icons::FLOPPY_DISK, blue, "Save"),
+                    Some(&SAVE),
+                    has_file,
+                    save(file),
+                );
+                button(
+                    ui,
+                    (icons::FLOPPY_DISK_BACK, blue, "Save as…"),
                     None,
                     has_file,
                     Action::SaveAs(file),
@@ -258,13 +275,13 @@ impl Window {
                 });
                 button(
                     ui,
-                    (icons::PLAY, "Run"),
+                    (icons::PLAY, green, "Run"),
                     Some(&RUN),
                     has_file && !is_busy,
                     Action::Do(Command::RunModel { file }),
                 );
                 let stop = Action::Do(Command::StopRun {});
-                button(ui, (icons::STOP, "Stop"), None, is_busy, stop);
+                button(ui, (icons::STOP, red, "Stop"), None, is_busy, stop);
                 let right = egui::Layout::right_to_left(egui::Align::Center);
                 ui.with_layout(right, |ui| {
                     theme_button(ui);
@@ -275,7 +292,7 @@ impl Window {
                     }
                     if self.settings.is_listening() {
                         let text = "AI assistants can use this window";
-                        ui.label(icons::ROBOT).on_hover_text(text);
+                        ui.colored_label(green, icons::ROBOT).on_hover_text(text);
                     }
                 });
             });
@@ -293,11 +310,6 @@ fn new() -> Action {
 
 fn save(file: u64) -> Action {
     Action::Do(Command::SaveModel { file, path: None, overwrite: false })
-}
-
-/// Put an icon in front of a text.
-fn icon_text(icon: &str, text: &str) -> String {
-    format!("{icon} {text}")
 }
 
 /// A button that goes to the other theme.
