@@ -4,9 +4,9 @@
 //! architecture: [ARCH-WINDOW-01, ARCH-EXPLORER-01]
 
 use super::Action;
-use super::colors::{self, icon_text};
+use super::colors::{self, Colors, icon_text};
 use crate::api::Command;
-use crate::explorer::Folder;
+use crate::explorer::{Folder, Model};
 use crate::project;
 use eframe::egui::{self, RichText};
 use egui_phosphor::regular as icons;
@@ -21,9 +21,19 @@ pub struct Explorer<'a> {
 }
 
 impl Explorer<'_> {
-    pub fn show(&self, ui: &mut egui::Ui, filter: &mut String) -> Option<Action> {
-        let panel = egui::Panel::left("explorer").default_size(260.0).min_size(160.0);
-        panel.show(ui, |ui| self.contents(ui, filter)).inner
+    /// Draw the explorer. `below` draws the files of the chosen model.
+    pub fn show(
+        &self,
+        ui: &mut egui::Ui,
+        filter: &mut String,
+        below: impl FnOnce(&mut egui::Ui) -> Option<Action>,
+    ) -> Option<Action> {
+        let panel = egui::Panel::left("explorer").default_size(320.0).min_size(160.0);
+        let area = panel.show(ui, |ui| {
+            let action = below(ui);
+            self.contents(ui, filter).or(action)
+        });
+        area.inner
     }
 
     fn contents(&self, ui: &mut egui::Ui, filter: &mut String) -> Option<Action> {
@@ -139,32 +149,32 @@ impl Explorer<'_> {
             .show(ui, |ui| self.show_folder(ui, inside, open, action));
         }
         for model in &folder.models {
-            let title = (icons::CUBE, colors::of(ui).blue, &*model.title);
-            let mut open = self.show_file(ui, &model.path, title);
-            if let Some(path) = &model.project {
-                let title = (icons::LIST_BULLETS, colors::of(ui).amber, project::FILE);
-                // The same file can be beside more models.
-                let inside = ui.push_id(&model.path, |ui| {
-                    ui.indent("project", |ui| self.show_file(ui, path, title)).inner
-                });
-                open = open.or(inside.inner);
-            }
-            *action = action.take().or(open);
+            let row = ui.horizontal(|ui| self.show_model(ui, model));
+            *action = action.take().or(row.inner);
         }
     }
 
-    fn show_file(
-        &self,
-        ui: &mut egui::Ui,
-        path: &Path,
-        (icon, color, title): (&str, egui::Color32, &str),
-    ) -> Option<Action> {
-        let is_active = self.active.as_deref() == Some(path);
+    /// Draw a model, with a button for its `proj.yml` behind it.
+    fn show_model(&self, ui: &mut egui::Ui, model: &Model) -> Option<Action> {
+        let is_active = self.active.as_deref() == Some(&model.path);
         // On the blue of the chosen line, a blue icon would be gone.
-        let color = if is_active { egui::Color32::PLACEHOLDER } else { color };
-        let line = egui::Button::selectable(is_active, icon_text(ui, icon, color, title));
-        let line = ui.add(line).on_hover_text(path.display().to_string());
-        let path = path.to_owned();
-        line.clicked().then_some(Action::Do(Command::OpenModel { path, line: None }))
+        let Colors { blue, amber, .. } = *colors::of(ui);
+        let color = if is_active { egui::Color32::PLACEHOLDER } else { blue };
+        let title = icon_text(ui, icons::CUBE, color, &model.title);
+        let line = ui.add(egui::Button::selectable(is_active, title));
+        let mut chosen = None;
+        if line.on_hover_text(model.path.display().to_string()).clicked() {
+            chosen = Some(&model.path);
+        }
+        if let Some(project) = &model.project {
+            let icon = RichText::new(icons::LIST_BULLETS).color(amber);
+            let button = egui::Button::new(icon).small();
+            let button = button.selected(self.active.as_ref() == Some(project));
+            if ui.add(button).on_hover_text(project::FILE).clicked() {
+                chosen = Some(project);
+            }
+        }
+        let path = chosen?.clone();
+        Some(Action::Open { model: model.path.clone(), path })
     }
 }

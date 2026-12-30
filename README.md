@@ -35,6 +35,9 @@ there.
 - **A folder can have one model with helpers.** In `star_knob`, the explorer shows only `star_knob.py`. A
   `detailed.py` beside it is a helper: you can import it, and open it with *Open…*. Without a file
   with the name of the folder, you see all models in it.
+- **See which files a model uses.** *Project files*, below the explorer, shows them as a tree as soon as you
+  open the model: each file is below the one that imports it. Click one to open it. An import that is
+  not found is red.
 - **A model is a Python file that uses `cbf` and makes `model`.** The explorer shows its
   title, or the first sentence of its explanation. The
   [modeling guide](https://github.com/brainboxemb/lib.py.cad.cbf/blob/main/docs/guide/modeling.md)
@@ -68,7 +71,7 @@ import_paths:
 - **The button *proj.yml*** opens the file of the model in front, or makes a new one. A new file explains
   itself, and has your other open folders as examples. Remove the `#` of the one that you need.
 - It is a text as every other file: change it, save it, and run the model. A mistake shows its line.
-- The explorer shows the file below its model.
+- In the explorer, the button behind a model opens the file too.
 - A model that uses nothing from elsewhere needs no `proj.yml`.
 - A model that you import uses its own `proj.yml`, so you do not repeat its folders.
 

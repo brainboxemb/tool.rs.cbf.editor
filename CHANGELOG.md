@@ -6,6 +6,10 @@ version says which CBF is inside; the
 
 ## Unreleased
 
+- *Project files*, below the explorer, shows which files a model uses, and which files those use. It is there
+  as soon as you open the model, without a run.
+- `proj.yml` is a button behind its model in the explorer, and no longer a line below it.
+
 ## 0.1.1 - 2026-12-30
 
 With CBF 0.2.0 inside.

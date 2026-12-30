@@ -19,6 +19,7 @@ Python with CBF, and nothing else. The two exchange one line of JSON at a time;
 - CBF describes every command after its answer (`on_message`), and the process passes that on.
   So CBF decides what builds and what only asks, and we know nothing of the commands.
 - What a model prints goes another way (stderr), and is shown under the result.
+- The same process can [list the files of a model](project-files.md). Then it runs nothing.
 - Every run starts with a fresh Python, so nothing of an earlier run is left.
 
 **This is no protection.** A model can do everything that the user can do, such as remove

@@ -16,6 +16,7 @@ use std::process::{Child, ChildStdin, ChildStdout, Command, Stdio};
 use std::sync::Arc;
 use std::time::Duration;
 
+const WORKER: &str = env!("CARGO_BIN_EXE_cbf-editor");
 const BOX: &str = "from cbf import Box\nmodel = Box(20, 30, 40)\n";
 const ENDLESS: &str = "from cbf import Box\nwhile True:\n    pass\nmodel = Box(1, 1, 1)\n";
 
@@ -32,7 +33,7 @@ impl Open {
         let cad = Pretend::default();
         let start =
             Box::new(move |job, ready: Box<dyn FnOnce() + Send>| cad.start(job, ready));
-        let session = Shared::new(Session::new(start, Arc::new(|| ())));
+        let session = Shared::new(Session::new(WORKER.into(), start, Arc::new(|| ())));
         let (control, models) =
             (tempfile::tempdir().unwrap(), tempfile::tempdir().unwrap());
         fs::write(models.path().join("hook.py"), BOX).unwrap();
@@ -176,6 +177,26 @@ fn a_model_imports_from_another_folder() {
     assert!(refused.contains("not a model"), "{refused}");
     change(&now, "# mine\nimport_path: [x]\n");
     assert!(problem().starts_with("proj.yml, line 2: only import_paths"), "{}", problem());
+}
+
+/// An assistant that changes a model must know which other files it is made of. The answer uses the
+/// text in the editor, and runs nothing, so a mistake is no reason to get no answer.
+#[test]
+fn an_assistant_sees_the_files_of_a_model() {
+    let open = Open::new();
+    fs::write(open.models.path().join("ring.py"), "size = (\n").unwrap();
+    let file = open.write("import ring, away\nraise SystemExit\n");
+    let refused = open.call("list_files", json!({"file": file})).unwrap_err();
+    assert!(refused.contains("no file yet"), "{refused}");
+    open.call("save_model", json!({"file": file, "path": "plate.py"})).unwrap();
+    let files = open.call("list_files", json!({"file": file})).unwrap()["files"].take();
+    assert_eq!(files.as_array().unwrap().len(), 2, "{files}");
+    let place = |name: &str| json!(open.models.path().join(name));
+    assert_eq!(files[0]["path"], place("plate.py"));
+    assert_eq!(files[0]["imports"][0]["path"], place("ring.py"));
+    let problem = files[0]["imports"][1]["problem"].as_str().unwrap();
+    assert!(problem.contains("No module named 'away'"), "{problem}");
+    assert!(files[1]["problem"]["line"].is_number(), "{files}");
 }
 
 /// The user adds folders to the window. One that is away must be told, and not hide the others.
@@ -330,7 +351,8 @@ fn a_closed_window_gives_advice() {
     // A window that crashed leaves a file with a port that nobody listens to.
     let old = control.path().join("1.json");
     fs::write(&old, json!({"port": 1, "token": "old"}).to_string()).unwrap();
-    let session = Session::new(Box::new(|_, _| unreachable!()), Arc::new(|| ()));
+    let session =
+        Session::new(WORKER.into(), Box::new(|_, _| unreachable!()), Arc::new(|| ()));
     let port = Port::open(control.path(), Shared::new(session), 0).unwrap();
     assert!(!assistant.tool("get_status", json!({})).1);
     drop(port);
@@ -368,7 +390,8 @@ fn a_stranger_gets_no_answer() {
 fn a_port_that_is_in_use_gives_another() {
     let folder = tempfile::tempdir().unwrap();
     let open = |number| {
-        let session = Session::new(Box::new(|_, _| unreachable!()), Arc::new(|| ()));
+        let session =
+            Session::new(WORKER.into(), Box::new(|_, _| unreachable!()), Arc::new(|| ()));
         Port::open(folder.path(), Shared::new(session), number).unwrap()
     };
     let first = open(0);
