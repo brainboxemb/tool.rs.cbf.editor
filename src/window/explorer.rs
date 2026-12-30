@@ -1,4 +1,4 @@
-//! Draw the explorer: the models of a folder, by title.
+//! Draw the explorer: the models of the open folders, by title.
 //!
 //! ---
 //! architecture: [ARCH-WINDOW-01, ARCH-EXPLORER-01]
@@ -6,14 +6,15 @@
 use super::Action;
 use super::colors::{self, icon_text};
 use crate::api::Command;
-use crate::explorer::{Folder, Model};
+use crate::explorer::Folder;
+use crate::project;
 use eframe::egui::{self, RichText};
 use egui_phosphor::regular as icons;
 use std::path::{Path, PathBuf};
 
 pub struct Explorer<'a> {
-    pub folder: Option<&'a Path>,
-    pub models: &'a Folder,
+    pub folders: &'a [PathBuf],
+    pub models: &'a [(PathBuf, Option<Folder>)],
     pub is_scanning: bool,
     /// The file in front in the editor.
     pub active: Option<PathBuf>,
@@ -27,18 +28,18 @@ impl Explorer<'_> {
 
     fn contents(&self, ui: &mut egui::Ui, filter: &mut String) -> Option<Action> {
         ui.add_space(4.0);
-        let Some(folder) = self.folder else {
-            ui.label("Open a folder to see the CBF models in it.");
+        if self.folders.is_empty() {
+            ui.label("Add a folder to see the CBF models in it.");
             return ui
                 .button(icon_text(
                     ui,
-                    icons::FOLDER_OPEN,
+                    icons::FOLDER_PLUS,
                     colors::of(ui).amber,
                     "Choose a folder…",
                 ))
                 .clicked()
                 .then_some(Action::ChooseFolder);
-        };
+        }
         let mut action = None;
         ui.horizontal(|ui| {
             if ui
@@ -48,27 +49,74 @@ impl Explorer<'_> {
             {
                 action = Some(Action::Do(Command::ListModels { search: None }));
             }
-            let name = folder.file_name().unwrap_or(folder.as_os_str());
-            let name = RichText::new(name.to_string_lossy()).strong();
-            ui.add(egui::Label::new(name).truncate())
-                .on_hover_text(folder.display().to_string());
+            let search = egui::TextEdit::singleline(filter).hint_text("Search models");
+            ui.add(search.desired_width(f32::INFINITY));
         });
-        let search = egui::TextEdit::singleline(filter).hint_text("Search models");
-        ui.add(search.desired_width(f32::INFINITY));
         ui.add_space(4.0);
         egui::ScrollArea::both().auto_shrink(false).show(ui, |ui| {
             ui.style_mut().wrap_mode = Some(egui::TextWrapMode::Extend);
-            let found = self.models.filter(filter);
-            if !found.is_empty() {
-                // While searching, all folders are open, or the answer could be hidden.
-                self.show_folder(ui, &found, !filter.is_empty(), &mut action);
-            } else if self.is_scanning {
-                ui.spinner();
-            } else {
-                ui.weak("No models found.");
+            for folder in self.folders {
+                self.show_open_folder(ui, folder, filter, &mut action);
             }
         });
         action
+    }
+
+    /// Draw one of the folders that the user added, with a button to close it.
+    fn show_open_folder(
+        &self,
+        ui: &mut egui::Ui,
+        folder: &Path,
+        filter: &str,
+        action: &mut Option<Action>,
+    ) {
+        use egui::collapsing_header::CollapsingState;
+        let id = ui.make_persistent_id(folder);
+        let mut state = CollapsingState::load_with_default_open(ui.ctx(), id, true);
+        if !filter.is_empty() {
+            state.set_open(true);
+        }
+        let header = state.show_header(ui, |ui| {
+            let name = RichText::new(self.name(folder)).strong();
+            ui.label(name).on_hover_text(folder.display().to_string());
+            let close = ui.add(egui::Button::new(icons::FOLDER_MINUS).frame(false));
+            if close.on_hover_text("Remove this folder from the list").clicked() {
+                let folder = folder.to_owned();
+                *action = Some(Action::Do(Command::CloseFolder { folder }));
+            }
+        });
+        header.body(|ui| {
+            let found = self.models.iter().find(|(path, _)| path == folder);
+            match found {
+                Some((_, Some(models))) => {
+                    let models = models.filter(filter);
+                    if models.is_empty() {
+                        ui.weak("No models found.");
+                    }
+                    // While searching, all folders are open, or the answer could be hidden.
+                    self.show_folder(ui, &models, !filter.is_empty(), action);
+                }
+                Some((_, None)) => {
+                    ui.colored_label(ui.visuals().error_fg_color, "Folder not found.");
+                }
+                None if self.is_scanning => {
+                    ui.spinner();
+                }
+                None => {}
+            }
+        });
+    }
+
+    /// Name a folder. Many are called `models`, and then the folder above it tells which one.
+    fn name(&self, folder: &Path) -> String {
+        let last = folder.file_name().unwrap_or(folder.as_os_str());
+        let same = self.folders.iter().filter(|one| one.file_name() == folder.file_name());
+        match folder.parent().and_then(Path::file_name) {
+            Some(above) if same.count() > 1 => {
+                format!("{}/{}", above.to_string_lossy(), last.to_string_lossy())
+            }
+            _ => last.to_string_lossy().into_owned(),
+        }
     }
 
     fn show_folder(
@@ -91,19 +139,32 @@ impl Explorer<'_> {
             .show(ui, |ui| self.show_folder(ui, inside, open, action));
         }
         for model in &folder.models {
-            if self.show_model(ui, model) {
-                *action = Some(Action::Do(Command::OpenModel { path: model.path.clone() }));
+            let title = (icons::CUBE, colors::of(ui).blue, &*model.title);
+            let mut open = self.show_file(ui, &model.path, title);
+            if let Some(path) = &model.project {
+                let title = (icons::LIST_BULLETS, colors::of(ui).amber, project::FILE);
+                // The same file can be beside more models.
+                let inside = ui.push_id(&model.path, |ui| {
+                    ui.indent("project", |ui| self.show_file(ui, path, title)).inner
+                });
+                open = open.or(inside.inner);
             }
+            *action = action.take().or(open);
         }
     }
 
-    fn show_model(&self, ui: &mut egui::Ui, model: &Model) -> bool {
-        let is_active = self.active.as_ref() == Some(&model.path);
+    fn show_file(
+        &self,
+        ui: &mut egui::Ui,
+        path: &Path,
+        (icon, color, title): (&str, egui::Color32, &str),
+    ) -> Option<Action> {
+        let is_active = self.active.as_deref() == Some(path);
         // On the blue of the chosen line, a blue icon would be gone.
-        let blue = colors::of(ui).blue;
-        let color = if is_active { egui::Color32::PLACEHOLDER } else { blue };
-        let title = icon_text(ui, icons::CUBE, color, &model.title);
-        let line = ui.add(egui::Button::selectable(is_active, title));
-        line.on_hover_text(model.path.display().to_string()).clicked()
+        let color = if is_active { egui::Color32::PLACEHOLDER } else { color };
+        let line = egui::Button::selectable(is_active, icon_text(ui, icon, color, title));
+        let line = ui.add(line).on_hover_text(path.display().to_string());
+        let path = path.to_owned();
+        line.clicked().then_some(Action::Do(Command::OpenModel { path, line: None }))
     }
 }

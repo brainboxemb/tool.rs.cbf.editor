@@ -3,6 +3,7 @@
 //! ---
 //! architecture: [ARCH-EXPLORER-01]
 
+use crate::project;
 use std::fs;
 use std::path::{Path, PathBuf};
 
@@ -18,6 +19,8 @@ const LARGEST: u64 = 1024 * 1024;
 pub struct Model {
     pub title: String,
     pub path: PathBuf,
+    /// The `proj.yml` beside it. Models in the same folder share it.
+    pub project: Option<PathBuf>,
 }
 
 /// A folder with models in it, or in one of its folders.
@@ -71,9 +74,24 @@ fn scan(path: &Path, depth: usize) -> Folder {
             result.models.extend(read_model(path));
         }
     }
+    if depth > 0 {
+        hide_helpers(&mut result);
+    }
     result.folders.sort_by_key(|folder| folder.name.to_lowercase());
     result.models.sort_by_key(|model| model.title.to_lowercase());
     result
+}
+
+/// In `star_knob`, the model is `star_knob.py`. The files beside it are parts or older versions,
+/// which others can import. Without a file with the name of the folder, all files are models.
+/// This is not for the folder that the user chose, or loose models in it could disappear.
+fn hide_helpers(folder: &mut Folder) {
+    let is_main = |model: &Model| {
+        model.path.file_stem().is_some_and(|name| name.to_string_lossy() == folder.name)
+    };
+    if folder.models.iter().any(is_main) {
+        folder.models.retain(is_main);
+    }
 }
 
 /// Add a folder. In the catalog every model has a folder of its own, and then the folder
@@ -102,8 +120,11 @@ fn read_model(path: PathBuf) -> Option<Model> {
         return None;
     }
     let text = fs::read_to_string(&path).ok()?;
-    is_model(&text)
-        .then(|| Model { title: title(&text).unwrap_or_else(|| name_of(&path)), path })
+    is_model(&text).then(|| Model {
+        title: title(&text).unwrap_or_else(|| name_of(&path)),
+        project: project::beside(&path),
+        path,
+    })
 }
 
 /// A model file imports CBF, and names its final shape `model`.
@@ -166,6 +187,35 @@ mod tests {
         assert_eq!(title(PLATE).as_deref(), Some("A plate"));
         assert_eq!(title("from cbf import Box"), None);
         assert_eq!(title("\"\"\"\"\"\""), None);
+    }
+
+    /// A model can have helpers beside it, which are models too. In the explorer they would hide
+    /// the one that matters. A loose file must stay, or a quick try is suddenly gone.
+    #[test]
+    fn the_model_has_the_name_of_its_folder() {
+        let place = tempfile::tempdir().unwrap();
+        // The folder that is open has a file with its own name, and still shows the others.
+        let root = place.path().join("models");
+        write(
+            &root,
+            &[
+                ("models.py", PLATE),
+                ("try.py", PLATE),
+                ("star_knob/star_knob.py", PLATE),
+                ("star_knob/detailed.py", PLATE),
+                ("clamps/left.py", PLATE),
+                ("clamps/right.py", PLATE),
+            ],
+        );
+        let found = Folder::scan(&root);
+        let names = |folder: &Folder| {
+            let mut names: Vec<_> =
+                folder.models.iter().map(|model| name_of(&model.path)).collect();
+            names.sort();
+            names
+        };
+        assert_eq!(names(&found), ["models.py", "star_knob.py", "try.py"]);
+        assert_eq!(names(&found.folders[0]), ["left.py", "right.py"]);
     }
 
     /// The tree shows folders with several models. A folder with only one model disappears,

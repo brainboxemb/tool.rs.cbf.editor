@@ -3,8 +3,8 @@
 This runs in the Python inside the program, in a process of its own. It reads and writes
 one line of JSON at a time:
 
-    in   {"program": ..., "path": ..., "text": ..., "folder": ..., "unsaved": {...}}
-                                                       the model, once
+    in   {"program": ..., "path": ..., "text": ..., "model_path": [...],
+         "unsaved": {...}}                             the model, once
     out  {"command": ..., "params": ...}               run this in the CAD program
     in   {"result": ...} or {"error": ...}             the answer
     out  {"done": {"name": ..., "params": ..., ...}}   what CBF says about that command
@@ -131,9 +131,10 @@ def build(job, path, pipe):
     from cbf.forge import Forge
     from cbf.forge.loader import load
 
-    folder = [Path(job["folder"])] if job["folder"] else []
+    # CBF compares paths, to know which file has the import.
+    model_path = [Path(folder).resolve() for folder in job["model_path"]]
     read = reader({**job["unsaved"], job["path"]: job["text"]})
-    model = load(path, folder, read)
+    model = load(path, model_path, read)
 
     def report(message):
         pipe.write(

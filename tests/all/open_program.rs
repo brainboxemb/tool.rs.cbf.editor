@@ -24,8 +24,8 @@ fn wanted() -> Vec<Program> {
 fn run(program: Program, path: PathBuf, text: String, last: Option<&Report>) -> Report {
     let this = PathBuf::from(env!("CARGO_BIN_EXE_cbf-editor"));
     let previous = last.and_then(|report| report.built.clone());
-    let (folder, unsaved) = Default::default();
-    let job = Job { program, path, text, folder, unsaved, previous };
+    let (model_path, unsaved) = Default::default();
+    let job = Job { program, path, text, model_path, unsaved, previous };
     Run::start_with(this, job, move || program.connect(), || ()).wait()
 }
 

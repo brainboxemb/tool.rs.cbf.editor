@@ -5,6 +5,7 @@
 
 use super::worker;
 use crate::cad::{Built, Cad, Program, Stopped};
+use crate::project;
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 use std::collections::BTreeMap;
@@ -26,8 +27,8 @@ pub struct Job {
     pub program: Program,
     pub path: PathBuf,
     pub text: String,
-    /// The folder of the explorer. A model can import the models in it.
-    pub folder: Option<PathBuf>,
+    /// The folders with models that this one can import. The first that has a model wins.
+    pub model_path: Vec<PathBuf>,
     /// Other files that are open and not saved, with their text. The model can import them.
     pub unsaved: BTreeMap<PathBuf, String>,
     /// The design of the last run of this model. The new design takes its place.
@@ -47,6 +48,16 @@ pub struct Solid {
 pub struct Problem {
     pub line: Option<usize>,
     pub text: String,
+}
+
+impl Problem {
+    /// Return the line in the `proj.yml` beside the model and the text, when the mistake is there.
+    /// CBF names another file before it, when the mistake is beside a model that is imported.
+    pub fn in_project(&self) -> Option<(usize, &str)> {
+        let rest = self.text.strip_prefix(project::FILE)?.strip_prefix(", line ")?;
+        let (line, text) = rest.split_once(": ")?;
+        Some((line.parse().ok()?, text))
+    }
 }
 
 impl From<String> for Problem {
@@ -324,11 +335,12 @@ where
     let unsaved = job.unsaved.iter();
     let unsaved: BTreeMap<_, _> =
         unsaved.map(|(path, text)| (path.to_string_lossy(), text)).collect();
+    let model_path = job.model_path.iter().map(|folder| folder.to_string_lossy());
     send(json!({
         "program": job.program.backend(),
         "path": job.path.to_string_lossy(),
         "text": job.text,
-        "folder": job.folder.as_deref().map(Path::to_string_lossy),
+        "model_path": model_path.collect::<Vec<_>>(),
         "unsaved": unsaved,
     }))?;
     let mut took = Duration::ZERO;

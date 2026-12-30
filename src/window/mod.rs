@@ -16,7 +16,8 @@ mod settings;
 
 use crate::api::{Command, port};
 use crate::cad::Program;
-use crate::session::{Refusal, Session, Shared, Start};
+use crate::project;
+use crate::session::{MOST_FOLDERS, Refusal, Session, Shared, Start};
 use colors::Colors;
 use eframe::egui::{self, Key, KeyboardShortcut, Modifiers};
 use egui_phosphor::regular as icons;
@@ -26,6 +27,8 @@ use std::path::PathBuf;
 use std::sync::Arc;
 
 /// The names of what we remember for the next time.
+const FOLDERS: &str = "folders";
+/// Until version 0.9 there was only one.
 const FOLDER: &str = "folder";
 const PROGRAM: &str = "program";
 const LINE_NUMBERS: &str = "line_numbers";
@@ -62,7 +65,7 @@ pub struct Window {
 }
 
 impl Window {
-    /// Make the window, with the folder of the last time.
+    /// Make the window, with the folders of the last time.
     pub fn new(context: &eframe::CreationContext<'_>, start: Start) -> Self {
         let stored = |name| context.storage.and_then(|storage| storage.get_string(name));
         let mut fonts = egui::FontDefinitions::default();
@@ -88,14 +91,13 @@ impl Window {
         {
             window.send(Command::ChooseProgram { program });
         }
-        if let Some(folder) = stored(FOLDER).map(PathBuf::from).filter(|path| path.is_dir())
-        {
-            window.show_folder(folder);
-        }
+        let folders = stored(FOLDERS).and_then(|text| serde_json::from_str(&text).ok());
+        let one = || stored(FOLDER).map(PathBuf::from).into_iter().collect();
+        window.session.lock().remember_folders(folders.unwrap_or_else(one));
         window
     }
 
-    /// Show the models of this folder.
+    /// Show the models of this folder too.
     pub fn show_folder(&mut self, folder: PathBuf) {
         self.send(Command::OpenFolder { folder });
     }
@@ -145,9 +147,10 @@ impl Window {
                 }
             }
             Action::ChooseFile => {
-                if let Some(path) = self.dialog().add_filter("Python", &["py"]).pick_file()
+                if let Some(path) =
+                    self.dialog().add_filter("Model", &["py", "yml"]).pick_file()
                 {
-                    self.send(Command::OpenModel { path });
+                    self.send(Command::OpenModel { path, line: None });
                 }
             }
             Action::SaveAs(file) => {
@@ -160,7 +163,11 @@ impl Window {
                     return;
                 };
                 let name = name.replace("new model", "model.py");
-                let dialog = self.dialog().add_filter("Python", &["py"]);
+                let dialog = if name == project::FILE {
+                    self.dialog().add_filter("YAML", &["yml"])
+                } else {
+                    self.dialog().add_filter("Python", &["py"])
+                };
                 if let Some(path) = dialog.set_file_name(name).save_file() {
                     // The dialog has asked already whether another file may go.
                     let path = Some(path);
@@ -176,7 +183,7 @@ impl Window {
 
     fn dialog(&self) -> rfd::FileDialog {
         let dialog = rfd::FileDialog::new();
-        match self.session.lock().folder() {
+        match self.session.lock().folders().first() {
             Some(folder) => dialog.set_directory(folder),
             None => dialog,
         }
@@ -199,7 +206,9 @@ impl Window {
             vec![(NEW, Action::Do(Command::NewModel {})), (OPEN, Action::ChooseFile)];
         if let Some(document) = session.documents().active() {
             keys.push((SAVE, save(document.id)));
-            keys.push((RUN, Action::Do(Command::RunModel { file: document.id })));
+            if !document.is_project() {
+                keys.push((RUN, Action::Do(Command::RunModel { file: document.id })));
+            }
         }
         let pressed =
             |key: &KeyboardShortcut| context.input_mut(|input| input.consume_shortcut(key));
@@ -217,10 +226,13 @@ impl Window {
 
     fn toolbar(&mut self, ui: &mut egui::Ui, session: &Session) -> Vec<Action> {
         // Without a file these buttons are off, so the number does not matter then.
-        let file = session.documents().active().map(|document| document.id);
+        let document = session.documents().active();
+        let is_model = document.is_some_and(|document| !document.is_project());
+        let file = document.map(|document| document.id);
         let (has_file, file) = (file.is_some(), file.unwrap_or_default());
         let mut program = session.program();
         let mut actions = Vec::new();
+        let mut others = Vec::new();
         let mut button = |ui: &mut egui::Ui, (icon, color, text), key, enabled, action| {
             let text = colors::icon_text(ui, icon, color, text);
             let mut button = ui.add_enabled(enabled, egui::Button::new(text));
@@ -237,9 +249,9 @@ impl Window {
             ui.horizontal(|ui| {
                 button(
                     ui,
-                    (icons::FOLDER_OPEN, amber, "Open folder…"),
+                    (icons::FOLDER_PLUS, amber, "Add folder…"),
                     None,
-                    true,
+                    session.folders().len() < MOST_FOLDERS,
                     Action::ChooseFolder,
                 );
                 ui.separator();
@@ -265,6 +277,14 @@ impl Window {
                     has_file,
                     Action::SaveAs(file),
                 );
+                let project = egui::Button::new(project::FILE);
+                let project = ui.add_enabled(is_model, project).on_hover_text(
+                    "Where this model finds the models that it imports. Opens the file, or \
+                     makes a new one.",
+                );
+                if project.clicked() {
+                    others.push(Action::Do(Command::OpenProject { file }));
+                }
                 ui.separator();
                 let is_busy = session.busy().is_some();
                 ui.label("Build in");
@@ -277,7 +297,7 @@ impl Window {
                     ui,
                     (icons::PLAY, green, "Run"),
                     Some(&RUN),
-                    has_file && !is_busy,
+                    is_model && !is_busy,
                     Action::Do(Command::RunModel { file }),
                 );
                 let stop = Action::Do(Command::StopRun {});
@@ -297,6 +317,7 @@ impl Window {
                 });
             });
         });
+        actions.append(&mut others);
         if program != session.program() {
             actions.push(Action::Do(Command::ChooseProgram { program }));
         }
@@ -337,7 +358,7 @@ impl eframe::App for Window {
         actions.extend(self.toolbar(ui, &session));
         let documents = session.documents();
         let explorer = explorer::Explorer {
-            folder: session.folder(),
+            folders: session.folders(),
             models: session.models(),
             is_scanning: session.is_scanning(),
             active: documents.active().and_then(|document| document.path.clone()),
@@ -370,8 +391,8 @@ impl eframe::App for Window {
         storage.set_string(PORT, self.settings.number.to_string());
         let session = self.session.lock();
         storage.set_string(PROGRAM, session.program().backend().into());
-        if let Some(folder) = session.folder() {
-            storage.set_string(FOLDER, folder.to_string_lossy().into_owned());
-        }
+        let folders = session.folders().iter().map(|folder| folder.to_string_lossy());
+        let folders = serde_json::json!(folders.collect::<Vec<_>>());
+        storage.set_string(FOLDERS, folders.to_string());
     }
 }
