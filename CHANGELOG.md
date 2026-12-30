@@ -6,7 +6,11 @@ version says which CBF is inside; the
 
 ## Unreleased
 
-The first release with a number of its own.
+## 0.1.0 - 2026-12-30
+
+With CBF 0.2.0 inside.
+
+The first release. The builds before it had numbers up to 0.9.1, and are older.
 
 - Write CBF models, and build them in the SolidCraft or MitCAD that you have open. A mistake shows its line.
 - Have 5 folders open, and use models from another folder with `proj.yml`.
