@@ -136,62 +136,46 @@ fn an_assistant_makes_a_part() {
     assert_eq!(fs::read_to_string(open.models.path().join("hook.py")).unwrap(), text);
 }
 
-/// A model in the workspace imports one of the catalog, which is another folder. A change with a
-/// mistake must leave the file as it is, or the next run fails for a reason that nobody sees.
+/// A model in the workspace imports one of the catalog, which is another folder. The new file has the
+/// open catalog as an example, so removing one character is enough. The text in the editor counts,
+/// or a run needs a save first.
 #[test]
 fn a_model_imports_from_another_folder() {
     let open = Open::new();
-    let catalog = tempfile::tempdir().unwrap();
-    fs::create_dir(catalog.path().join("knob")).unwrap();
-    fs::write(catalog.path().join("knob/knob.py"), BOX).unwrap();
+    // YAML reads a part of this name as a comment, when nobody takes care of that.
+    let place = tempfile::tempdir().unwrap();
+    let catalog = place.path().join("it's my #1 catalog");
+    fs::create_dir_all(catalog.join("knob")).unwrap();
+    fs::write(catalog.join("knob/knob.py"), BOX).unwrap();
     let file = open.write("import knob\nmodel = knob.model\n");
-    let set = |folders: Value| {
-        open.call("set_import_paths", json!({"file": file, "folders": folders}))
-    };
-    let refused = set(json!([catalog.path()])).unwrap_err();
+    let project = || open.call("open_project", json!({"file": file}));
+    let refused = project().unwrap_err();
     assert!(refused.contains("no file yet"), "{refused}");
-    open.call("save_model", json!({"file": file, "path": "plate.py"})).unwrap();
+    let saved = open.call("save_model", json!({"file": file, "path": "plate.py"})).unwrap();
+    assert_eq!(saved["project"], Value::Null);
     // An open catalog is only to look at. A model must not depend on what is open.
-    open.call("open_folder", json!({"folder": catalog.path()})).unwrap();
-    let run = || open.call("run_model", json!({"file": file})).unwrap();
-    let problem = run()["problem"]["text"].to_string();
-    assert!(problem.contains("name its folder in proj.yml"), "{problem}");
-
-    let changed = set(json!([catalog.path()])).unwrap();
-    let list = &changed["import_paths"];
-    assert!(list[0].as_str().unwrap().starts_with("../"), "{list}");
-    assert_eq!(run()["problem"], Value::Null);
-
-    let path = open.models.path().join("proj.yml");
-    let text = fs::read_to_string(&path).unwrap();
-    assert!(set(json!(["nowhere"])).unwrap_err().contains("no folder"));
-    assert_eq!(fs::read_to_string(&path).unwrap(), text);
-    fs::write(&path, "import_path: [x]\n").unwrap();
-    assert!(set(json!([])).unwrap_err().contains("only import_paths"));
-    assert!(run()["problem"]["text"].to_string().contains("only import_paths"));
-}
-
-/// The window and CBF both read `proj.yml`, each with its own code. What the window writes must
-/// work in a run, also for a folder with a strange name.
-#[test]
-fn cbf_reads_what_the_window_writes() {
-    let open = Open::new();
-    let file = open.write("import knob\nmodel = knob.model\n");
-    open.call("save_model", json!({"file": file, "path": "plate.py"})).unwrap();
-    for name in ["my models", "it's", "a, b", "#1", "a #1", "[x]", "- x", "2024", "{a} & b"]
-    {
-        let folder = open.models.path().join("..").join(format!(
-            "{}-more/{name}",
-            open.models.path().file_name().unwrap().to_string_lossy()
-        ));
-        fs::create_dir_all(&folder).unwrap();
-        fs::write(folder.join("knob.py"), BOX).unwrap();
-        let params = json!({"file": file, "folders": [folder]});
-        open.call("set_import_paths", params).unwrap();
+    open.call("open_folder", json!({"folder": catalog})).unwrap();
+    let problem = || {
         let result = open.call("run_model", json!({"file": file})).unwrap();
-        assert_eq!(result["problem"], Value::Null, "{name}");
-        fs::remove_dir_all(folder.parent().unwrap()).unwrap();
-    }
+        result["problem"]["text"].as_str().unwrap_or_default().to_owned()
+    };
+    assert!(problem().contains("name its folder in proj.yml"), "{}", problem());
+
+    let new = project().unwrap();
+    assert!(problem().contains("name its folder in proj.yml"), "{}", problem());
+    let change = |old: &Value, text: &str| {
+        let params = json!({"file": old["file"], "text": text, "version": old["version"]});
+        open.call("write_model", params).unwrap()
+    };
+    let text = new["text"].as_str().unwrap();
+    let now = change(&new, &text.replace("  # - ", "  - "));
+    assert_eq!(problem(), "");
+    // The file is there already, so this only goes to it and keeps the text.
+    assert_eq!(project().unwrap()["version"], now["version"]);
+    let refused = open.call("run_model", json!({"file": new["file"]})).unwrap_err();
+    assert!(refused.contains("not a model"), "{refused}");
+    change(&now, "# mine\nimport_path: [x]\n");
+    assert!(problem().starts_with("proj.yml, line 2: only import_paths"), "{}", problem());
 }
 
 /// The user adds folders to the window. One that is away must be told, and not hide the others.

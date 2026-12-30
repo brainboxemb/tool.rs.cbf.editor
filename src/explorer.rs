@@ -3,6 +3,7 @@
 //! ---
 //! architecture: [ARCH-EXPLORER-01]
 
+use crate::project;
 use std::fs;
 use std::path::{Path, PathBuf};
 
@@ -18,6 +19,8 @@ const LARGEST: u64 = 1024 * 1024;
 pub struct Model {
     pub title: String,
     pub path: PathBuf,
+    /// The `proj.yml` beside it. Models in the same folder share it.
+    pub project: Option<PathBuf>,
 }
 
 /// A folder with models in it, or in one of its folders.
@@ -117,8 +120,11 @@ fn read_model(path: PathBuf) -> Option<Model> {
         return None;
     }
     let text = fs::read_to_string(&path).ok()?;
-    is_model(&text)
-        .then(|| Model { title: title(&text).unwrap_or_else(|| name_of(&path)), path })
+    is_model(&text).then(|| Model {
+        title: title(&text).unwrap_or_else(|| name_of(&path)),
+        project: project::beside(&path),
+        path,
+    })
 }
 
 /// A model file imports CBF, and names its final shape `model`.

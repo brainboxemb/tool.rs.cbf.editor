@@ -24,8 +24,14 @@ another folder. It must build in the same way on every computer, and also withou
   that a simple folder needs no file at all.
 - **CBF reads `proj.yml`**, not this program. So a model also works in the checks of the catalog.
   [How CBF looks for a file](https://github.com/brainboxemb/lib.py.cad.cbf/blob/main/docs/architecture/importing.md).
-- **The window and an assistant change it** with the same command, `set_import_paths`. That keeps the
-  comments in the file. Only a folder that you move in the list loses the comment beside it.
+- **It is a text in the editor**, as a model. There is no form for it: a list of folders is as easy to
+  type, and a form must keep the comments and the order of somebody else. An assistant writes it with
+  `write_model`.
+- **`open_project` opens it, or makes a new one.** That one is saved at once, because it changes nothing:
+  all folders in it are comments. The examples are the other open folders, since counting `..` by hand
+  goes wrong easily.
+- **A mistake is found by a run**, and not while typing, as in a model. The result then leads to the line
+  in `proj.yml`. A second reader here could disagree with CBF.
 - **At most 5 folders in the explorer.** We look through all of them again and again. The list in
   `proj.yml` has no limit.
 

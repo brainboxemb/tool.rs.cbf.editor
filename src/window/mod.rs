@@ -10,14 +10,13 @@ mod colors;
 mod commands;
 mod editor;
 mod explorer;
-mod imports;
 mod question;
 mod result;
 mod settings;
 
 use crate::api::{Command, port};
 use crate::cad::Program;
-use crate::project::Project;
+use crate::project;
 use crate::session::{MOST_FOLDERS, Refusal, Session, Shared, Start};
 use colors::Colors;
 use eframe::egui::{self, Key, KeyboardShortcut, Modifiers};
@@ -47,7 +46,6 @@ pub enum Action {
     Do(Command),
     /// These first ask for a folder or a file, and then send a command.
     ChooseFolder,
-    AddImport(u64),
     ChooseFile,
     SaveAs(u64),
     /// Close the window and throw away all changes.
@@ -62,7 +60,6 @@ pub struct Window {
     line_numbers: bool,
     result_view: result::View,
     settings: Settings,
-    imports: imports::View,
     had_focus: bool,
     may_quit: bool,
 }
@@ -87,7 +84,6 @@ impl Window {
                 stored(ASSISTANTS).as_deref() == Some("true"),
                 stored(PORT).and_then(|port| port.parse().ok()).unwrap_or(port::USUAL),
             ),
-            imports: imports::View::default(),
             had_focus: true,
             may_quit: false,
         };
@@ -150,31 +146,11 @@ impl Window {
                     self.show_folder(folder);
                 }
             }
-            Action::AddImport(file) => {
-                let own = {
-                    let session = self.session.lock();
-                    let all = &session.documents().all;
-                    let document = all.iter().find(|one| one.id == file);
-                    document.and_then(|one| Some(one.path.as_ref()?.parent()?.to_owned()))
-                };
-                let Some(own) = own else {
-                    return;
-                };
-                if let Some(folder) = self.dialog().pick_folder() {
-                    match Project::read(&own) {
-                        Ok(project) => {
-                            let mut folders = project.import_paths;
-                            folders.push(folder.to_string_lossy().into_owned());
-                            self.send(Command::SetImportPaths { file, folders });
-                        }
-                        Err(problem) => self.question = Some(Question::message(problem)),
-                    }
-                }
-            }
             Action::ChooseFile => {
-                if let Some(path) = self.dialog().add_filter("Python", &["py"]).pick_file()
+                if let Some(path) =
+                    self.dialog().add_filter("Model", &["py", "yml"]).pick_file()
                 {
-                    self.send(Command::OpenModel { path });
+                    self.send(Command::OpenModel { path, line: None });
                 }
             }
             Action::SaveAs(file) => {
@@ -187,7 +163,11 @@ impl Window {
                     return;
                 };
                 let name = name.replace("new model", "model.py");
-                let dialog = self.dialog().add_filter("Python", &["py"]);
+                let dialog = if name == project::FILE {
+                    self.dialog().add_filter("YAML", &["yml"])
+                } else {
+                    self.dialog().add_filter("Python", &["py"])
+                };
                 if let Some(path) = dialog.set_file_name(name).save_file() {
                     // The dialog has asked already whether another file may go.
                     let path = Some(path);
@@ -226,7 +206,9 @@ impl Window {
             vec![(NEW, Action::Do(Command::NewModel {})), (OPEN, Action::ChooseFile)];
         if let Some(document) = session.documents().active() {
             keys.push((SAVE, save(document.id)));
-            keys.push((RUN, Action::Do(Command::RunModel { file: document.id })));
+            if !document.is_project() {
+                keys.push((RUN, Action::Do(Command::RunModel { file: document.id })));
+            }
         }
         let pressed =
             |key: &KeyboardShortcut| context.input_mut(|input| input.consume_shortcut(key));
@@ -244,10 +226,13 @@ impl Window {
 
     fn toolbar(&mut self, ui: &mut egui::Ui, session: &Session) -> Vec<Action> {
         // Without a file these buttons are off, so the number does not matter then.
-        let file = session.documents().active().map(|document| document.id);
+        let document = session.documents().active();
+        let is_model = document.is_some_and(|document| !document.is_project());
+        let file = document.map(|document| document.id);
         let (has_file, file) = (file.is_some(), file.unwrap_or_default());
         let mut program = session.program();
         let mut actions = Vec::new();
+        let mut others = Vec::new();
         let mut button = |ui: &mut egui::Ui, (icon, color, text), key, enabled, action| {
             let text = colors::icon_text(ui, icon, color, text);
             let mut button = ui.add_enabled(enabled, egui::Button::new(text));
@@ -292,12 +277,13 @@ impl Window {
                     has_file,
                     Action::SaveAs(file),
                 );
-                if ui
-                    .add_enabled(has_file, egui::Button::new("Imports…"))
-                    .on_hover_text("Where this model finds the models that it imports")
-                    .clicked()
-                {
-                    self.imports.toggle();
+                let project = egui::Button::new(project::FILE);
+                let project = ui.add_enabled(is_model, project).on_hover_text(
+                    "Where this model finds the models that it imports. Opens the file, or \
+                     makes a new one.",
+                );
+                if project.clicked() {
+                    others.push(Action::Do(Command::OpenProject { file }));
                 }
                 ui.separator();
                 let is_busy = session.busy().is_some();
@@ -311,7 +297,7 @@ impl Window {
                     ui,
                     (icons::PLAY, green, "Run"),
                     Some(&RUN),
-                    has_file && !is_busy,
+                    is_model && !is_busy,
                     Action::Do(Command::RunModel { file }),
                 );
                 let stop = Action::Do(Command::StopRun {});
@@ -331,6 +317,7 @@ impl Window {
                 });
             });
         });
+        actions.append(&mut others);
         if program != session.program() {
             actions.push(Action::Do(Command::ChooseProgram { program }));
         }
@@ -385,9 +372,6 @@ impl eframe::App for Window {
         let view = editor::View { line_numbers: self.line_numbers, go_to: line };
         actions.extend(editor::show(ui, documents, &view));
         self.settings.show(&context, &shared);
-        if let Some(document) = documents.active() {
-            actions.extend(self.imports.show(&context, document));
-        }
         if let Some(question) = &self.question
             && let Some(answer) = question.show(&context)
         {

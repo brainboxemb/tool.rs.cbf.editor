@@ -65,7 +65,10 @@ import_paths:
 ```
 
 - Paths start at `proj.yml`. The folders in them count too, and the first that has the name wins.
-- *Imports…* in the toolbar shows and changes this list for the model in front.
+- **The button *proj.yml*** opens the file of the model in front, or makes a new one. A new file explains
+  itself, and has your other open folders as examples. Remove the `#` of the one that you need.
+- It is a text as every other file: change it, save it, and run the model. A mistake shows its line.
+- The explorer shows the file below its model.
 - A model that uses nothing from elsewhere needs no `proj.yml`.
 - A model that you import uses its own `proj.yml`, so you do not repeat its folders.
 

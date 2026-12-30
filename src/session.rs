@@ -12,10 +12,10 @@ use crate::cad::Program;
 use crate::document::{Document, Documents, Result as Outcome};
 use crate::explorer::Folder;
 use crate::model::{Exchange, Job, Run};
-use crate::project::Project;
+use crate::project;
 use serde_json::{Value, json};
 use std::fmt;
-use std::path::{Path, PathBuf};
+use std::path::PathBuf;
 use std::sync::mpsc::{Receiver, channel};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::thread;
@@ -181,9 +181,6 @@ impl Session {
                 self.models.retain(|(one, _)| *one != folder);
                 self.scan();
             }
-            Command::SetImportPaths { file, folders } => {
-                self.set_import_paths(file, folders)?;
-            }
             Command::ListModels { .. } => {
                 if self.folders.is_empty() {
                     return Err(Refusal::Other(NO_FOLDER.into()));
@@ -191,12 +188,19 @@ impl Session {
                 self.scan();
             }
             Command::NewModel {} => self.documents.add_new(),
-            Command::OpenModel { path } => {
-                let path = self.find_path(path);
-                let name = path.display().to_string();
-                self.documents.open(path).map_err(|error| {
-                    Refusal::Other(format!("Cannot open {name}: {error}."))
+            Command::OpenModel { path, line } => {
+                self.open(self.find_path(path))?;
+                self.go_to = line;
+            }
+            Command::OpenProject { file } => {
+                let path = self.document(file)?.path.clone();
+                let path = path.ok_or(Refusal::NoPlace(file))?;
+                let path = project::make(&path, &self.folders).map_err(|error| {
+                    let text = format!("Cannot make {}: {error}.", project::FILE);
+                    Refusal::Other(text)
                 })?;
+                self.open(path)?;
+                self.scan();
             }
             Command::ShowModel { file, line } => {
                 self.document(file)?;
@@ -274,17 +278,10 @@ impl Session {
         places.into_iter().find(|place| place.is_file()).unwrap_or(path)
     }
 
-    /// Write `proj.yml` beside a model. CBF reads that file in every run.
-    fn set_import_paths(&mut self, file: u64, folders: Vec<String>) -> Result<(), Refusal> {
-        let path = self.document(file)?.path.clone().ok_or(Refusal::NoPlace(file))?;
-        let folder = path.parent().unwrap_or(Path::new(""));
-        let old = Project::read(folder).map_err(Refusal::Other)?;
-        let import_paths = Project::choose(folder, &old.import_paths, folders);
-        let new = Project { import_paths: import_paths.map_err(Refusal::Other)? };
-        if new != old {
-            new.write(folder).map_err(Refusal::Other)?;
-        }
-        Ok(())
+    fn open(&mut self, path: PathBuf) -> Result<(), Refusal> {
+        let name = path.display().to_string();
+        let open = self.documents.open(path);
+        open.map_err(|error| Refusal::Other(format!("Cannot open {name}: {error}.")))
     }
 
     /// Look for the models in the open folders, in another thread.
@@ -341,7 +338,12 @@ impl Session {
             return Err(Refusal::Busy);
         }
         let program = self.program;
-        self.document(file)?.refresh();
+        if self.document(file)?.is_project() {
+            let text = "This file is not a model. Run the model that is beside it.";
+            return Err(Refusal::Other(text.into()));
+        }
+        // The run uses the text of every open file, so also look at the others.
+        self.documents.all.iter_mut().for_each(Document::refresh);
         // Models in one folder find each other. For another folder there is `proj.yml`, or the
         // result would depend on which folders are open.
         let model_path: Vec<_> = match self.document(file)?.path.clone() {
@@ -396,7 +398,9 @@ impl Session {
                 let missing: Vec<_> = missing.map(|(folder, _)| folder).collect();
                 json!({"folders": self.folders, "not_found": missing, "models": models})
             }
-            Command::NewModel {} | Command::OpenModel { .. } => {
+            Command::NewModel {}
+            | Command::OpenModel { .. }
+            | Command::OpenProject { .. } => {
                 self.documents.active().map(describe_with_text)?
             }
             Command::ReadModel { file } => {
@@ -404,7 +408,6 @@ impl Session {
             }
             Command::ShowModel { file, .. }
             | Command::WriteModel { file, .. }
-            | Command::SetImportPaths { file, .. }
             | Command::SaveModel { file, .. } => find(file).map_or_else(closed, describe),
             Command::RunModel { file } | Command::ReadResult { file } => {
                 if self.busy().is_some_and(|(busy, _)| busy == *file) {
@@ -464,8 +467,6 @@ fn list(folder: &Folder, models: &mut Vec<Value>) {
 }
 
 fn describe(document: &Document) -> Value {
-    let folder = document.path.as_deref().and_then(Path::parent);
-    let project = folder.map_or_else(|| Ok(Project::default()), Project::read);
     json!({
         "file": document.id,
         "name": document.title(),
@@ -473,8 +474,7 @@ fn describe(document: &Document) -> Value {
         "version": document.version(),
         "saved": document.path.is_some() && !document.is_changed(),
         "changed_by_another_program": document.changed_elsewhere(),
-        "import_paths": project.as_ref().map(|project| &project.import_paths).ok(),
-        "problem_in_proj_yml": project.as_ref().err(),
+        "project": document.path.as_deref().and_then(project::beside),
     })
 }
 

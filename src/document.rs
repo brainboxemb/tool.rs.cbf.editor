@@ -5,6 +5,7 @@
 
 use crate::cad::{Built, Program};
 use crate::model::Report;
+use crate::project;
 use std::collections::BTreeMap;
 use std::hash::{DefaultHasher, Hash, Hasher};
 use std::path::{Path, PathBuf};
@@ -48,12 +49,17 @@ impl Document {
         name.map_or("new model".into(), |name| name.to_string_lossy().into())
     }
 
-    /// Return a name that also differs for the many files called `model.py`.
+    /// Whether this is a `proj.yml`, which belongs to a model and is not one itself.
+    pub fn is_project(&self) -> bool {
+        self.path.as_deref().is_some_and(project::is_project)
+    }
+
+    /// Return a name that also differs for the many files called `model.py` or `proj.yml`.
     pub fn title(&self) -> String {
         let folder = self.path.as_deref().and_then(Path::parent);
         match folder.and_then(Path::file_name) {
-            Some(folder) if self.name() == "model.py" => {
-                format!("{}/model.py", folder.to_string_lossy())
+            Some(folder) if self.is_project() || self.name() == "model.py" => {
+                format!("{}/{}", folder.to_string_lossy(), self.name())
             }
             _ => self.name(),
         }

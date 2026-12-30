@@ -5,6 +5,7 @@
 
 use super::worker;
 use crate::cad::{Built, Cad, Program, Stopped};
+use crate::project;
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 use std::collections::BTreeMap;
@@ -47,6 +48,16 @@ pub struct Solid {
 pub struct Problem {
     pub line: Option<usize>,
     pub text: String,
+}
+
+impl Problem {
+    /// Return the line in the `proj.yml` beside the model and the text, when the mistake is there.
+    /// CBF names another file before it, when the mistake is beside a model that is imported.
+    pub fn in_project(&self) -> Option<(usize, &str)> {
+        let rest = self.text.strip_prefix(project::FILE)?.strip_prefix(", line ")?;
+        let (line, text) = rest.split_once(": ")?;
+        Some((line.parse().ok()?, text))
+    }
 }
 
 impl From<String> for Problem {

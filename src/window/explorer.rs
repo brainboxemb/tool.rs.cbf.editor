@@ -6,7 +6,8 @@
 use super::Action;
 use super::colors::{self, icon_text};
 use crate::api::Command;
-use crate::explorer::{Folder, Model};
+use crate::explorer::Folder;
+use crate::project;
 use eframe::egui::{self, RichText};
 use egui_phosphor::regular as icons;
 use std::path::{Path, PathBuf};
@@ -138,19 +139,32 @@ impl Explorer<'_> {
             .show(ui, |ui| self.show_folder(ui, inside, open, action));
         }
         for model in &folder.models {
-            if self.show_model(ui, model) {
-                *action = Some(Action::Do(Command::OpenModel { path: model.path.clone() }));
+            let title = (icons::CUBE, colors::of(ui).blue, &*model.title);
+            let mut open = self.show_file(ui, &model.path, title);
+            if let Some(path) = &model.project {
+                let title = (icons::LIST_BULLETS, colors::of(ui).amber, project::FILE);
+                // The same file can be beside more models.
+                let inside = ui.push_id(&model.path, |ui| {
+                    ui.indent("project", |ui| self.show_file(ui, path, title)).inner
+                });
+                open = open.or(inside.inner);
             }
+            *action = action.take().or(open);
         }
     }
 
-    fn show_model(&self, ui: &mut egui::Ui, model: &Model) -> bool {
-        let is_active = self.active.as_ref() == Some(&model.path);
+    fn show_file(
+        &self,
+        ui: &mut egui::Ui,
+        path: &Path,
+        (icon, color, title): (&str, egui::Color32, &str),
+    ) -> Option<Action> {
+        let is_active = self.active.as_deref() == Some(path);
         // On the blue of the chosen line, a blue icon would be gone.
-        let blue = colors::of(ui).blue;
-        let color = if is_active { egui::Color32::PLACEHOLDER } else { blue };
-        let title = icon_text(ui, icons::CUBE, color, &model.title);
-        let line = ui.add(egui::Button::selectable(is_active, title));
-        line.on_hover_text(model.path.display().to_string()).clicked()
+        let color = if is_active { egui::Color32::PLACEHOLDER } else { color };
+        let line = egui::Button::selectable(is_active, icon_text(ui, icon, color, title));
+        let line = ui.add(line).on_hover_text(path.display().to_string());
+        let path = path.to_owned();
+        line.clicked().then_some(Action::Do(Command::OpenModel { path, line: None }))
     }
 }

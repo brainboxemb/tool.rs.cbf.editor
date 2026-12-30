@@ -59,7 +59,7 @@ These decide when there is a choice. Each has a page that explains it.
 | `window` | draws the session, and asks the user | changes a file or starts a run itself |
 | `session` | does the commands; holds what is open and what is busy | knows about a screen or MCP |
 | `document` | the open files, and what is not saved yet | throws away text by itself |
-| `project` | reads and writes `proj.yml` beside a model | looks for models |
+| `project` | makes a new `proj.yml` beside a model | reads what is in it; CBF does that |
 | `explorer` | finds the models in a folder | runs a file to look inside |
 | `model` | runs a model, in a second process with Python | looks inside a command of CBF |
 | `cad` | talks to the open SolidCraft or MitCAD | changes another design |
@@ -71,7 +71,7 @@ An assistant sees each of these as a tool. `src/api/mod.rs` describes them.
 | To | Commands |
 | --- | --- |
 | look | `get_status`, `list_models`, `read_model`, `read_result`, `read_commands`, `read_guide` |
-| work on a model | `open_folder`, `close_folder`, `new_model`, `open_model`, `show_model`, `write_model`, `set_import_paths`, `save_model`, `close_model` |
+| work on a model | `open_folder`, `close_folder`, `new_model`, `open_model`, `show_model`, `write_model`, `open_project`, `save_model`, `close_model` |
 | build | `choose_program`, `run_model`, `stop_run` |
 
 ## A run, step by step

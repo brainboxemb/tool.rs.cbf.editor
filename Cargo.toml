@@ -32,8 +32,6 @@ serde = { version = "1", features = ["derive"] }
 # Keeps the order in the settings of an AI assistant, when we add ourselves.
 serde_json = { version = "1", features = ["preserve_order"] }
 toml_edit = "0.25"
-# Keeps the comments in the project of the user.
-yaml-edit = { version = "0.3.6", default-features = false }
 
 # Puts the icon and the version in the file that Windows shows.
 [target.'cfg(windows)'.build-dependencies]

@@ -63,6 +63,9 @@ pub enum Command {
     OpenModel {
         /// The path of the file. A path that is not complete starts in an open folder.
         path: PathBuf,
+        /// The line to go to. The first line is 1.
+        #[serde(default)]
+        line: Option<usize>,
     },
     /// Put a file in front in the editor, for example to show the user a line.
     ShowModel {
@@ -103,15 +106,13 @@ pub enum Command {
         #[serde(default)]
         overwrite: bool,
     },
-    /// Choose the folders where a model finds the models that it imports, such as a catalog. This
-    /// writes `proj.yml` beside the model. Files beside the model are always found, and so are the
-    /// others in the same open folder. A model that is imported uses its own `proj.yml`.
-    SetImportPaths {
-        /// The number of the file. It must have a path.
+    /// Open `proj.yml` beside a model, and make it when it is not there. It is a text, with the folders
+    /// where this model finds the models that it imports, such as a catalog. Change it with
+    /// `write_model` and `save_model`. A new one explains itself. Files beside the model, and others in
+    /// the same open folder, are found without it.
+    OpenProject {
+        /// The number of the model. It must have a path.
         file: u64,
-        /// The whole new list. `read_model` shows the old one as `import_paths`. A path that is not
-        /// complete starts at the model. When a name is in more folders, the first one wins.
-        folders: Vec<String>,
     },
     /// Close a file in the editor. A run of this file stops. It is refused when the text is not
     /// saved.
