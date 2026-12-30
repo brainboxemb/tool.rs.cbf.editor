@@ -26,8 +26,8 @@ pub struct Job {
     pub program: Program,
     pub path: PathBuf,
     pub text: String,
-    /// The folder of the explorer. A model can import the models in it.
-    pub folder: Option<PathBuf>,
+    /// The folders with models that this one can import. The first that has a model wins.
+    pub model_path: Vec<PathBuf>,
     /// Other files that are open and not saved, with their text. The model can import them.
     pub unsaved: BTreeMap<PathBuf, String>,
     /// The design of the last run of this model. The new design takes its place.
@@ -324,11 +324,12 @@ where
     let unsaved = job.unsaved.iter();
     let unsaved: BTreeMap<_, _> =
         unsaved.map(|(path, text)| (path.to_string_lossy(), text)).collect();
+    let model_path = job.model_path.iter().map(|folder| folder.to_string_lossy());
     send(json!({
         "program": job.program.backend(),
         "path": job.path.to_string_lossy(),
         "text": job.text,
-        "folder": job.folder.as_deref().map(Path::to_string_lossy),
+        "model_path": model_path.collect::<Vec<_>>(),
         "unsaved": unsaved,
     }))?;
     let mut took = Duration::ZERO;

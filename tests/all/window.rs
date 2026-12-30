@@ -250,6 +250,29 @@ fn the_user_and_an_assistant_share_the_window() {
     assert!(typed.contains("# mine") && !typed.contains("# yours"), "{typed}");
 }
 
+/// The user must see which folders are used, and in which order, because the order decides which
+/// model an import gets. A folder that is gone must say so.
+#[test]
+fn the_folders_of_a_project_can_be_changed() {
+    let mut screen = Screen::new();
+    let file = screen.folder.path().join("proj.yml");
+    fs::write(&file, "models: [hook]\nimport_paths: [knob, away]\n").unwrap();
+    screen.click(icons::ARROWS_CLOCKWISE);
+    screen.wait_for("Folder not found: away");
+    assert!(screen.shows("Wall hook") && !screen.shows("Star knob"));
+    screen.click(icons::FOLDERS);
+    assert!(screen.shows("Only to import"));
+    let press = |screen: &mut Screen, icon: &str, index: usize| {
+        screen.harness.get_all_by_label(icon).nth(index).unwrap().click();
+        screen.harness.run_steps(3);
+    };
+    // The first is the only folder with models, and after that come the two to import from.
+    press(&mut screen, icons::ARROW_UP, 2);
+    assert!(fs::read_to_string(&file).unwrap().contains("[away, knob]"));
+    press(&mut screen, icons::TRASH, 1);
+    assert!(fs::read_to_string(&file).unwrap().contains("import_paths: [knob]"));
+}
+
 /// Nobody gets in, and no settings of another program change, before the user asks for it.
 /// Connecting an assistant must also open the door, or it finds a window that refuses.
 #[test]

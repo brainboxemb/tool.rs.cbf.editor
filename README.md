@@ -28,7 +28,8 @@ there.
   to see the whole command and its answer beside the list. The arrow keys go to the next one.
 - **Run uses the text in the editor**, also when it is not saved yet.
 - **A model can use a shape of another model:** `import star_knob` finds `star_knob.py` beside it, or
-  anywhere in the folder that you opened.
+  anywhere in the folder that you opened. For models in another place, see
+  [A project with more folders](#a-project-with-more-folders).
 - **A model is a Python file that uses `cbf` and makes `model`.** The explorer shows its
   title, or the first sentence of its explanation. The
   [modeling guide](https://github.com/brainboxemb/lib.py.cad.cbf/blob/main/docs/guide/modeling.md)
@@ -41,6 +42,25 @@ program is not signed.
 **Does it not find the CAD program?** The message in the window says what to do. In
 SolidCraft the control port must be on; for MitCAD, `mitcad-cli` must be installed.
 See [SolidCraft](docs/architecture/solidcraft.md) and [MitCAD](docs/architecture/mitcad.md).
+
+## A project with more folders
+
+A folder with models needs nothing else. To use models from another folder too, such as the catalog,
+click the button with the folders above the explorer. That makes `proj.yml` in the folder that you
+opened. You can also write it yourself:
+
+```yaml
+# The explorer shows the models in these folders.
+models:
+  - models
+
+# A model can import from these folders too.
+import_paths:
+  - ../catalog.cad.cbf/models
+```
+
+Paths start at the file, and each list has at most 5 folders. When a name is in more folders, the
+first one wins: first `models`, then `import_paths`. [Why it works like this](docs/architecture/project.md).
 
 ## Let an AI assistant use it
 

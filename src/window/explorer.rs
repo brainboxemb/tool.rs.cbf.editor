@@ -14,6 +14,10 @@ use std::path::{Path, PathBuf};
 pub struct Explorer<'a> {
     pub folder: Option<&'a Path>,
     pub models: &'a Folder,
+    /// The folders of the project that are not there.
+    pub missing: &'a [String],
+    /// What is wrong in the project file.
+    pub problem: Option<&'a str>,
     pub is_scanning: bool,
     /// The file in front in the editor.
     pub active: Option<PathBuf>,
@@ -48,11 +52,22 @@ impl Explorer<'_> {
             {
                 action = Some(Action::Do(Command::ListModels { search: None }));
             }
+            let project = ui.button(icons::FOLDERS);
+            if project.on_hover_text("Folders of this project").clicked() {
+                action = Some(Action::ToggleProject);
+            }
             let name = folder.file_name().unwrap_or(folder.as_os_str());
             let name = RichText::new(name.to_string_lossy()).strong();
             ui.add(egui::Label::new(name).truncate())
                 .on_hover_text(folder.display().to_string());
         });
+        let red = ui.visuals().error_fg_color;
+        if let Some(problem) = self.problem {
+            ui.colored_label(red, problem);
+        }
+        for missing in self.missing {
+            ui.colored_label(red, format!("Folder not found: {missing}"));
+        }
         let search = egui::TextEdit::singleline(filter).hint_text("Search models");
         ui.add(search.desired_width(f32::INFINITY));
         ui.add_space(4.0);

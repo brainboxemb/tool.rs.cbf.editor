@@ -16,8 +16,8 @@ fn job(text: &str) -> Job {
     let path = PathBuf::from("models/plate.py");
     let text = text.into();
     let program = Program::SolidCraft;
-    let (folder, unsaved) = Default::default();
-    Job { program, path, text, folder, unsaved, previous: None }
+    let (model_path, unsaved) = Default::default();
+    Job { program, path, text, model_path, unsaved, previous: None }
 }
 
 fn run(cad: &Pretend, text: &str) -> Report {
@@ -144,7 +144,7 @@ fn a_model_imports_another_model() {
     fs::write(&knob, text).unwrap();
     let run = |size: i32| {
         let text = format!("import knob\nmodel = knob.knob({size})\n");
-        let job = Job { folder: Some(folder.path().into()), ..job(&text) };
+        let job = Job { model_path: vec![folder.path().into()], ..job(&text) };
         Pretend::default().start(job, || ()).wait()
     };
     let report = run(20);
@@ -153,4 +153,24 @@ fn a_model_imports_another_model() {
     let problem = run(-1).problem.unwrap();
     assert_eq!(problem.line, Some(2));
     assert!(problem.text.starts_with("knob.py, line 3: "), "{}", problem.text);
+}
+
+/// Someone who works on a new version of a model from the catalog has it twice. The first folder
+/// must win, or the user looks at the old one and does not know why nothing changes.
+#[test]
+fn the_first_folder_with_a_model_wins() {
+    let (new, old) = (tempfile::tempdir().unwrap(), tempfile::tempdir().unwrap());
+    fs::write(new.path().join("knob.py"), format!("{BOX}print('new')\n")).unwrap();
+    fs::write(old.path().join("knob.py"), format!("{BOX}print('old')\n")).unwrap();
+    fs::write(old.path().join("cap.py"), BOX).unwrap();
+    let run = |folders: [&tempfile::TempDir; 2]| {
+        let model_path = folders.map(|folder| folder.path().into()).into();
+        let text = "import cap, knob\nmodel = cap.model + knob.model\n";
+        let job = Job { model_path, ..job(text) };
+        let report = Pretend::default().start(job, || ()).wait();
+        assert_eq!(report.problem, None);
+        report.output
+    };
+    assert_eq!(run([&new, &old]).trim_end(), "new");
+    assert_eq!(run([&old, &new]).trim_end(), "old");
 }

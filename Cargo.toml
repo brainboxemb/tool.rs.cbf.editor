@@ -1,6 +1,6 @@
 [package]
 name = "cbf-editor"
-version = "0.8.1"
+version = "0.9.0"
 description = "Write CBF models and see them in SolidCraft or MitCAD."
 edition = "2024"
 license = "MIT"
@@ -32,6 +32,8 @@ serde = { version = "1", features = ["derive"] }
 # Keeps the order in the settings of an AI assistant, when we add ourselves.
 serde_json = { version = "1", features = ["preserve_order"] }
 toml_edit = "0.25"
+# Keeps the comments in the project of the user.
+yaml-edit = { version = "0.3.6", default-features = false }
 
 # Puts the icon and the version in the file that Windows shows.
 [target.'cfg(windows)'.build-dependencies]

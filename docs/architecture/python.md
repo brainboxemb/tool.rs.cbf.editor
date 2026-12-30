@@ -22,7 +22,7 @@ another Python on the computer can get in the way.
   that does not exist, `/cbf-editor`.
 
 **Other models.** A model can import another one by its file name. CBF looks beside the model, and then
-in the folder that is open in the explorer. So there is nothing to set here.
+in the folders of the [project](project.md).
 [How CBF does this](https://github.com/brainboxemb/lib.py.cad.cbf/blob/main/docs/architecture/importing.md).
 
 **Limits.** A model can use CBF, the standard library and other models, and no other packages. RustPython is

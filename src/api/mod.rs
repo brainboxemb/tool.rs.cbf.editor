@@ -28,7 +28,7 @@ use std::path::PathBuf;
     deny_unknown_fields
 )]
 pub enum Command {
-    /// Show the version of CBF and what is open: the folder, the files with their numbers, the chosen CAD program, and
+    /// Show the version of CBF and what is open: the folder with its project, the files with their numbers, the chosen CAD program, and
     /// the file that is being built. Start here.
     #[schemars(extend("reads" = true))]
     GetStatus {},
@@ -42,7 +42,20 @@ pub enum Command {
         /// The full path of the folder.
         folder: PathBuf,
     },
-    /// Look for the models in the open folder. Returns the title and the path of each.
+    /// Choose the folders of the project. This writes them to `proj.yml` in the open folder, and
+    /// makes that file when it is not there. `get_status` shows the lists. A list that you give
+    /// takes the place of the old one, and a list that you leave out stays. A path starts in the
+    /// open folder. When two folders have a model with the same name, an import gets the first.
+    SetProject {
+        /// The folders with the models that `list_models` returns, at most 5. They can import
+        /// each other. Without a project file this is only the open folder, written as `.`.
+        #[serde(default)]
+        models: Option<Vec<String>>,
+        /// More folders where a model can import from, at most 5, for example a catalog.
+        #[serde(default)]
+        import_paths: Option<Vec<String>>,
+    },
+    /// Look for the models of the open folder. Returns the title and the path of each.
     #[schemars(extend("reads" = true))]
     ListModels {
         /// Only return models with this text in the title or the path.

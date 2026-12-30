@@ -10,6 +10,7 @@ mod colors;
 mod commands;
 mod editor;
 mod explorer;
+mod project;
 mod question;
 mod result;
 mod settings;
@@ -20,6 +21,7 @@ use crate::session::{Refusal, Session, Shared, Start};
 use colors::Colors;
 use eframe::egui::{self, Key, KeyboardShortcut, Modifiers};
 use egui_phosphor::regular as icons;
+use project::List;
 use question::Question;
 use settings::{Find, Settings};
 use std::path::PathBuf;
@@ -43,8 +45,11 @@ pub enum Action {
     Do(Command),
     /// These first ask for a folder or a file, and then send a command.
     ChooseFolder,
+    AddFolder(List),
     ChooseFile,
     SaveAs(u64),
+    /// Show the folders of the project, or hide them.
+    ToggleProject,
     /// Close the window and throw away all changes.
     Quit,
 }
@@ -57,6 +62,7 @@ pub struct Window {
     line_numbers: bool,
     result_view: result::View,
     settings: Settings,
+    shows_project: bool,
     had_focus: bool,
     may_quit: bool,
 }
@@ -81,6 +87,7 @@ impl Window {
                 stored(ASSISTANTS).as_deref() == Some("true"),
                 stored(PORT).and_then(|port| port.parse().ok()).unwrap_or(port::USUAL),
             ),
+            shows_project: false,
             had_focus: true,
             may_quit: false,
         };
@@ -144,6 +151,14 @@ impl Window {
                     self.show_folder(folder);
                 }
             }
+            Action::AddFolder(list) => {
+                if let Some(folder) = self.dialog().pick_folder() {
+                    let mut folders = list.of(&self.session.lock()).to_vec();
+                    folders.push(folder.to_string_lossy().into_owned());
+                    self.send(list.set(folders));
+                }
+            }
+            Action::ToggleProject => self.shows_project = !self.shows_project,
             Action::ChooseFile => {
                 if let Some(path) = self.dialog().add_filter("Python", &["py"]).pick_file()
                 {
@@ -339,6 +354,8 @@ impl eframe::App for Window {
         let explorer = explorer::Explorer {
             folder: session.folder(),
             models: session.models(),
+            missing: session.missing(),
+            problem: session.project_problem(),
             is_scanning: session.is_scanning(),
             active: documents.active().and_then(|document| document.path.clone()),
         };
@@ -351,6 +368,10 @@ impl eframe::App for Window {
         let view = editor::View { line_numbers: self.line_numbers, go_to: line };
         actions.extend(editor::show(ui, documents, &view));
         self.settings.show(&context, &shared);
+        if self.shows_project {
+            let shows = &mut self.shows_project;
+            actions.extend(project::show(&context, &session, shows));
+        }
         if let Some(question) = &self.question
             && let Some(answer) = question.show(&context)
         {
