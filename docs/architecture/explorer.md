@@ -20,7 +20,8 @@ proven_by: [src/explorer.rs, tests/all/window.rs]
   files in that folder are helpers, and the explorer leaves them out. In CBPF every model was called
   `model.py`, and all tabs had the same name. A folder without such a file shows all its models, and
   so does the folder that you open, so a loose `try.py` stays there.
-- **`proj.yml` stands below its model**, because [it belongs to it](project.md). It is the only other file here.
+- **`proj.yml` is a button behind its model**, because [it belongs to it](project.md). The other files of a model are in
+  [the project files](project-files.md) below the explorer.
 - **A folder with only one model** is not shown, because its title already says enough.
 - Folders of Git, Python and build tools are skipped.
 

@@ -11,8 +11,13 @@ one line of JSON at a time:
     out  {"solids": [...], "warnings": [...]}          ready
     out  {"problem": {"line": ..., "text": ...}, "warnings": [...]}
 
+Or it only lists the files that a model uses, and runs none of them:
+
+    in   {"list": ..., "model_path": [...], "unsaved": {...}, "folders": [...]}
+    out  {"files": [{"path": ..., "project": ..., "imports": [...], "problem": ...}]}
+
 ---
-architecture: [ARCH-PROCESS-01, ARCH-PYTHON-01]
+architecture: [ARCH-PROCESS-01, ARCH-PYTHON-01, ARCH-PROJECT-FILES-01]
 """
 
 import json
@@ -160,12 +165,50 @@ def build(job, path, pipe):
         ]
 
 
+def list_model(job):
+    """Return the files that a model uses, as CBF finds them."""
+    from cbf.forge.listing import list_files
+
+    path = Path(job["list"])
+    model_path = [Path(folder).resolve() for folder in job["model_path"]]
+    known = [(place, place.resolve()) for place in map(Path, job["folders"])]
+    known.insert(0, (path.parent, path.parent.resolve()))
+
+    def name(path):
+        """CBF gives a path without links. Return the one that the editor uses."""
+        for place, resolved in known:
+            if path and path.is_relative_to(resolved):
+                return str(place / path.relative_to(resolved))
+        return path and str(path)
+
+    return [
+        {
+            "path": name(file.path),
+            "project": name(file.project),
+            "imports": [
+                {
+                    "line": one.line,
+                    "name": one.name,
+                    "path": name(one.path),
+                    "problem": one.problem,
+                }
+                for one in file.imports
+            ],
+            "problem": file.problem and split_line(file.problem, file.path),
+        }
+        for file in list_files(path, model_path, reader(job["unsaved"]))
+    ]
+
+
 def main():
     pipe = Pipe()
     # What the model prints must not end up between our own lines.
     sys.stdout = sys.stderr
     sys.meta_path.insert(0, CbfFiles())
     job = pipe.read()
+    if "list" in job:
+        pipe.write({"files": list_model(job)})
+        return
     path = Path(job["path"])
     with warnings.catch_warnings(record=True) as caught:
         warnings.simplefilter("always")

@@ -11,11 +11,12 @@ use crate::api::Command;
 use crate::cad::Program;
 use crate::document::{Document, Documents, Result as Outcome};
 use crate::explorer::Folder;
-use crate::model::{Exchange, Job, Run};
+use crate::listing::Listings;
+use crate::model::{Exchange, Job, Look, Run, UsedFile};
 use crate::project;
 use serde_json::{Value, json};
 use std::fmt;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::sync::mpsc::{Receiver, channel};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::thread;
@@ -88,6 +89,8 @@ pub struct Session {
     models: Models,
     /// The models that another thread is looking for. A folder can be large or far away.
     scan: Option<Receiver<Models>>,
+    /// The files that each model uses.
+    listings: Listings,
     /// The CAD program for the next run.
     program: Program,
     run: Option<Busy>,
@@ -98,12 +101,14 @@ pub struct Session {
 }
 
 impl Session {
-    pub fn new(start: Start, wake: Wake) -> Self {
+    /// `worker` is this program itself, which runs Python when it starts a second time.
+    pub fn new(worker: PathBuf, start: Start, wake: Wake) -> Self {
         Self {
             documents: Documents::default(),
             folders: Vec::new(),
             models: Vec::new(),
             scan: None,
+            listings: Listings::new(worker),
             program: Program::default(),
             run: None,
             go_to: None,
@@ -135,6 +140,42 @@ impl Session {
 
     pub fn is_scanning(&self) -> bool {
         self.scan.is_some()
+    }
+
+    /// Return the files that a model uses, or why we cannot know. Nothing means not ready yet.
+    pub fn files(&self, model: &Path) -> Option<Result<&[UsedFile], &str>> {
+        let found = self.listings.get(model)?;
+        Some(found.as_ref().map(Vec::as_slice).map_err(String::as_str))
+    }
+
+    /// Look which files this model uses, when we do not know that or it can be different now.
+    /// The window calls this again and again, so it does nothing when it is busy already.
+    pub fn watch_files(&mut self, model: &Path) {
+        if !self.listings.is_busy(model)
+            && self.listings.is_old(model, &self.documents.unsaved())
+        {
+            self.look_at(model);
+        }
+    }
+
+    fn look_at(&mut self, model: &Path) {
+        let look = Look {
+            path: model.into(),
+            model_path: self.model_path(Some(model)),
+            unsaved: self.documents.unsaved(),
+            folders: self.folders.clone(),
+        };
+        self.listings.ask(look, &self.wake);
+    }
+
+    /// Return the open folder that has this model. Models in one folder find each other. For another
+    /// folder there is `proj.yml`, or the result would depend on which folders are open.
+    fn model_path(&self, model: Option<&Path>) -> Vec<PathBuf> {
+        let folders = self.folders.iter();
+        match model {
+            Some(path) => folders.filter(|one| path.starts_with(one)).cloned().collect(),
+            None => folders.take(1).cloned().collect(),
+        }
     }
 
     pub fn program(&self) -> Program {
@@ -207,6 +248,10 @@ impl Session {
                 self.documents.show(file);
                 self.go_to = line;
             }
+            Command::ListFiles { file } => {
+                let path = self.document(file)?.path.clone();
+                self.look_at(&path.ok_or(Refusal::NoPlace(file))?);
+            }
             Command::ReadModel { file } => self.document(file)?.refresh(),
             Command::WriteModel { file, text, version } => {
                 let document = self.document(file)?;
@@ -247,6 +292,7 @@ impl Session {
             self.models = models;
             self.scan = None;
         }
+        self.listings.collect();
         let report = self.run.as_ref().and_then(|busy| busy.run.report());
         if let Some(report) = report
             && let Some(busy) = self.run.take()
@@ -286,6 +332,7 @@ impl Session {
 
     /// Look for the models in the open folders, in another thread.
     fn scan(&mut self) {
+        self.listings.forget();
         let folders = self.folders.clone();
         let (sender, receiver) = channel();
         let wake = Arc::clone(&self.wake);
@@ -344,14 +391,8 @@ impl Session {
         }
         // The run uses the text of every open file, so also look at the others.
         self.documents.all.iter_mut().for_each(Document::refresh);
-        // Models in one folder find each other. For another folder there is `proj.yml`, or the
-        // result would depend on which folders are open.
-        let model_path: Vec<_> = match self.document(file)?.path.clone() {
-            Some(path) => {
-                self.folders.iter().filter(|one| path.starts_with(one)).cloned().collect()
-            }
-            None => self.folders.first().cloned().into_iter().collect(),
-        };
+        let model_path = self.document(file)?.path.clone();
+        let model_path = self.model_path(model_path.as_deref());
         let unsaved = self.documents.unsaved();
         let document = self.document(file)?;
         let text = document.text.clone();
@@ -409,6 +450,19 @@ impl Session {
             Command::ShowModel { file, .. }
             | Command::WriteModel { file, .. }
             | Command::SaveModel { file, .. } => find(file).map_or_else(closed, describe),
+            Command::ListFiles { file } => {
+                let Some(path) = find(file).and_then(|document| document.path.as_deref())
+                else {
+                    return Some(closed());
+                };
+                if self.listings.is_busy(path) {
+                    return None;
+                }
+                match self.files(path)? {
+                    Ok(files) => json!({"files": files}),
+                    Err(error) => error.into(),
+                }
+            }
             Command::RunModel { file } | Command::ReadResult { file } => {
                 if self.busy().is_some_and(|(busy, _)| busy == *file) {
                     return None;

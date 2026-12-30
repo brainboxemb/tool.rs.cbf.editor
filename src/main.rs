@@ -48,7 +48,8 @@ fn main() -> eframe::Result {
         NAME,
         options,
         Box::new(|context| {
-            let mut window = Window::new(context, Box::new(Run::start));
+            let worker = std::env::current_exe()?;
+            let mut window = Window::new(context, worker, Box::new(Run::start));
             // A folder can be given, for example by a shortcut on the desktop.
             if let Some(folder) = argument.map(PathBuf::from).filter(|path| path.is_dir()) {
                 window.show_folder(folder);

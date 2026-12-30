@@ -10,6 +10,7 @@ mod colors;
 mod commands;
 mod editor;
 mod explorer;
+mod files;
 mod question;
 mod result;
 mod settings;
@@ -44,6 +45,11 @@ const RUN: KeyboardShortcut = KeyboardShortcut::new(Modifiers::NONE, Key::F5);
 #[derive(Clone, Debug, PartialEq)]
 pub enum Action {
     Do(Command),
+    /// Open a file of this model from the explorer, and show the files of that model.
+    Open {
+        model: PathBuf,
+        path: PathBuf,
+    },
     /// These first ask for a folder or a file, and then send a command.
     ChooseFolder,
     ChooseFile,
@@ -59,6 +65,7 @@ pub struct Window {
     question: Option<Question>,
     line_numbers: bool,
     result_view: result::View,
+    files: files::View,
     settings: Settings,
     had_focus: bool,
     may_quit: bool,
@@ -66,20 +73,26 @@ pub struct Window {
 
 impl Window {
     /// Make the window, with the folders of the last time.
-    pub fn new(context: &eframe::CreationContext<'_>, start: Start) -> Self {
+    pub fn new(
+        context: &eframe::CreationContext<'_>,
+        worker: PathBuf,
+        start: Start,
+    ) -> Self {
         let stored = |name| context.storage.and_then(|storage| storage.get_string(name));
         let mut fonts = egui::FontDefinitions::default();
         egui_phosphor::add_to_fonts(&mut fonts, egui_phosphor::Variant::Regular);
         context.egui_ctx.set_fonts(fonts);
         colors::install(&context.egui_ctx);
         let screen = context.egui_ctx.clone();
-        let session = Session::new(start, Arc::new(move || screen.request_repaint()));
+        let session =
+            Session::new(worker, start, Arc::new(move || screen.request_repaint()));
         let mut window = Self {
             session: Shared::new(session),
             filter: String::new(),
             question: None,
             line_numbers: stored(LINE_NUMBERS).as_deref() != Some("false"),
             result_view: result::View::default(),
+            files: files::View::default(),
             settings: Settings::new(
                 stored(ASSISTANTS).as_deref() == Some("true"),
                 stored(PORT).and_then(|port| port.parse().ok()).unwrap_or(port::USUAL),
@@ -123,9 +136,16 @@ impl Window {
     fn do_actions(&mut self, session: &mut Session, actions: Vec<Action>) -> Vec<Action> {
         let mut others = Vec::new();
         for action in actions {
-            let Action::Do(command) = action else {
-                others.push(action);
-                continue;
+            let command = match action {
+                Action::Do(command) => command,
+                Action::Open { model, path } => {
+                    self.files.choose(model);
+                    Command::OpenModel { path, line: None }
+                }
+                other => {
+                    others.push(other);
+                    continue;
+                }
             };
             match session.execute(command) {
                 // F5 during a run does nothing, as the button.
@@ -140,7 +160,10 @@ impl Window {
     /// Do what needs a dialog. The session is free in the meantime, so others can go on.
     fn ask(&mut self, action: Action, context: &egui::Context) {
         match action {
-            Action::Do(command) => self.send(command),
+            Action::Do(_) | Action::Open { .. } => {
+                let session = self.session.clone();
+                self.do_actions(&mut session.lock(), vec![action]);
+            }
             Action::ChooseFolder => {
                 if let Some(folder) = self.dialog().pick_folder() {
                     self.show_folder(folder);
@@ -351,6 +374,7 @@ impl eframe::App for Window {
         // Nobody else can change something between drawing and what the user does with it.
         let mut session = shared.lock();
         session.collect();
+        self.files.follow(&mut session);
         self.refresh(&mut session, &context);
         self.ask_before_quit(&session, &context);
         let line = session.take_line();
@@ -363,7 +387,8 @@ impl eframe::App for Window {
             is_scanning: session.is_scanning(),
             active: documents.active().and_then(|document| document.path.clone()),
         };
-        actions.extend(explorer.show(ui, &mut self.filter));
+        let files = |ui: &mut egui::Ui| self.files.show(ui, &session);
+        actions.extend(explorer.show(ui, &mut self.filter, files));
         if let Some(document) = documents.active() {
             let busy = session.busy().filter(|(file, _)| *file == document.id);
             let program = busy.map(|(_, program)| program);
