@@ -43,6 +43,7 @@ there.
 **Get the program.** Download `cbf-editor.exe` from the [newest release](../../releases/latest). Windows
 can warn about it, because the program is not signed. For a change that is not released yet, open the newest
 green [Windows build](../../actions/workflows/windows.yml) and download `cbf-editor-windows`.
+To make a new version yourself, see [Make a new version](#make-a-new-version).
 
 **Does it not find the CAD program?** The message in the window says what to do. In
 SolidCraft the control port must be on; for MitCAD, `mitcad-cli` must be installed.
@@ -124,16 +125,24 @@ CBF_EDITOR_CAD=solidcraft,mitcad cargo test open_program
 
 ## Make a new version
 
-1. Open [New version](../../actions/workflows/prepare.yml) and press *Run workflow*. Choose what is new, and
-   which CBF goes inside: its newest release, the newest on `main`, or the one that is inside now.
-2. When it is green, open that run and click *Open the pull request*. Read the text in `CHANGELOG.md`: it
-   becomes the text of the release.
-3. When the checks are green, download `cbf-editor-windows` from the *Windows* check of the pull request, and
-   run a model in SolidCraft and in MitCAD. GitHub cannot test that.
-4. Merge. A few minutes later the program is on the [releases page](../../releases).
+A new version changes three things:
 
-Without GitHub, `python tools/release.py prepare feature` does step 1 on your computer. Then commit it on a
-branch. [Why it works like this, and what to do when it fails](docs/architecture/release.md).
+| What | Where |
+| --- | --- |
+| Which CBF is inside | the submodule `vendor/cbf`, at a release of CBF such as `v0.2.0`, or at its newest `main` |
+| The version of CBF Editor | `version` in `Cargo.toml`, and the same number in `Cargo.lock` |
+| What is new | `CHANGELOG.md`: *Unreleased* gets the number and the date, with a new *Unreleased* above it |
+
+**You do not have to change them by hand.** Open
+[New version](../../actions/workflows/prepare.yml), press *Run workflow*, and choose what is new and which CBF
+goes inside. The run ends with a link to the pull request. On your own computer,
+`python tools/release.py prepare feature --cbf release` changes the same files.
+
+**Try it before you merge.** The *Windows* check of the pull request has the program, as
+`cbf-editor-windows`. Run a model in SolidCraft and in MitCAD, because GitHub cannot test that.
+
+**After the merge** GitHub builds `cbf-editor.exe` and puts it on the [releases page](../../releases), a few
+minutes later. [Why it works like this, and what to do when it fails](docs/architecture/release.md).
 
 [MIT license](LICENSE). The icons in the window are from [Phosphor](https://phosphoricons.com), also
 with the MIT license.
