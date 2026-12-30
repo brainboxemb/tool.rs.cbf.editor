@@ -8,7 +8,6 @@ use crate::api::Command;
 use crate::document::{Document, Documents};
 use eframe::egui::text::{CCursor, CCursorRange};
 use eframe::egui::{self, Align, Align2, Color32, FontId, Rect, TextStyle, Vec2};
-use egui_extras::syntax_highlighting::highlight;
 use egui_phosphor::regular as icons;
 use std::sync::Arc;
 
@@ -75,9 +74,9 @@ fn text(ui: &mut egui::Ui, document: &Document, view: &View) -> Option<Action> {
     let gutter = if view.line_numbers { digit * digits as f32 + 16.0 } else { 4.0 };
     // The margin must be in the frame. The editor ignores its own margin when it has a frame.
     let margin = egui::Margin { left: gutter as i8, ..egui::Margin::same(4) };
-    let theme = colors::of(ui).code(ui.visuals().dark_mode);
+    let colors = colors::of(ui);
     let mut layouter = |ui: &egui::Ui, text: &dyn egui::TextBuffer, _: f32| {
-        let mut job = highlight(ui.ctx(), ui.style(), &theme, text.as_str(), "py");
+        let mut job = colors.python(ui, text.as_str());
         // One line of the file is one line on the screen, so that the numbers are right.
         job.wrap.max_width = f32::INFINITY;
         ui.fonts_mut(|fonts| fonts.layout_job(job))

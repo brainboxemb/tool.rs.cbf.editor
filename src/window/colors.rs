@@ -3,9 +3,10 @@
 //! ---
 //! architecture: [ARCH-WINDOW-01]
 
-use eframe::egui::text::{LayoutJob, TextFormat};
+use eframe::egui::text::{ByteIndex, LayoutJob, TextFormat};
 use eframe::egui::{self, Color32, Frame, Stroke, TextStyle, Theme, Visuals};
-use egui_extras::syntax_highlighting::{CodeTheme, TokenType};
+use egui_extras::syntax_highlighting::{CodeTheme, TokenType, highlight};
+use std::ops::Range;
 
 const fn color(value: u32) -> Color32 {
     let [_, red, green, blue] = value.to_be_bytes();
@@ -109,15 +110,34 @@ impl Colors {
         Frame::NONE.fill(self.paper).inner_margin(8)
     }
 
-    /// Return the colors for Python.
-    pub fn code(&self, dark: bool) -> CodeTheme {
+    /// Color a Python text. The code itself is gray, so that the few colors say something: comments
+    /// are green, and the words of Python, what is called, numbers and strings have their own.
+    pub fn python(&self, ui: &egui::Ui, text: &str) -> LayoutJob {
+        let theme = self.code(ui.visuals().dark_mode);
+        let mut job = highlight(ui.ctx(), ui.style(), &theme, text, "py");
+        for section in &mut job.sections {
+            // The highlighter does not tell a number from a name, or an explanation from a string.
+            let part = &job.text[as_bytes(&section.byte_range)];
+            if part.starts_with("\"\"\"") || part.starts_with("'''") {
+                section.format.color = self.green;
+            } else if section.format.color == self.teal
+                && !part.starts_with(|first: char| first.is_ascii_digit())
+            {
+                section.format.color = self.text;
+            }
+        }
+        job
+    }
+
+    fn code(&self, dark: bool) -> CodeTheme {
         let mut theme = if dark { CodeTheme::dark(12.0) } else { CodeTheme::light(12.0) };
         for (token, color) in [
-            (TokenType::Comment, self.weak),
+            (TokenType::Comment, self.green),
             (TokenType::Function, self.blue),
             (TokenType::Keyword, self.purple),
+            // Names and numbers. `python` makes the names gray.
             (TokenType::Literal, self.teal),
-            (TokenType::StringLiteral, self.green),
+            (TokenType::StringLiteral, self.amber),
             (TokenType::Punctuation, self.text),
         ] {
             theme.format_mut(token).color = color;
@@ -154,6 +174,10 @@ impl Colors {
     }
 }
 
+fn as_bytes(range: &Range<ByteIndex>) -> Range<usize> {
+    range.start.0..range.end.0
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -181,5 +205,28 @@ mod tests {
             }
             assert!(contrast(colors.selected_text, colors.selected) >= 4.5, "{name}");
         }
+    }
+
+    /// Names are most of a model. With a color of their own, nothing stands out any more, and they
+    /// look like the comments.
+    #[test]
+    fn code_is_gray_and_comments_are_green() {
+        let text = "\"\"\"A plate.\"\"\"\nplate = Box(60, 40, \"x\")  # thin\n";
+        let mut found = Vec::new();
+        let mut output = egui::Context::default().run_ui(egui::RawInput::default(), |ui| {
+            let job = DARK.python(ui, text);
+            let part = |range: &Range<ByteIndex>| job.text[as_bytes(range)].to_owned();
+            let parts = job.sections.iter();
+            found = parts.map(|one| (part(&one.byte_range), one.format.color)).collect();
+        });
+        output.textures_delta.clear();
+        let color = |text: &str| found.iter().find(|(part, _)| part == text).unwrap().1;
+        assert_eq!(color("\"\"\"A plate.\"\"\""), DARK.green);
+        assert_eq!(color("# thin"), DARK.green);
+        assert_eq!(color("40"), DARK.teal);
+        assert_eq!(color("plate"), DARK.text);
+        assert_eq!(color("Box"), DARK.blue);
+        assert_eq!(color("60"), DARK.teal);
+        assert_eq!(color("\"x\""), DARK.amber);
     }
 }
