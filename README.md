@@ -40,8 +40,8 @@ there.
   [modeling guide](https://github.com/brainboxemb/lib.py.cad.cbf/blob/main/docs/guide/modeling.md)
   tells how to write one.
 
-**Get the program.** Download `cbf-editor.exe` from the [newest release](../../releases/latest). Windows
-can warn about it, because the program is not signed. For a change that is not released yet, open the newest
+**Get the program.** Download `cbf-editor-windows.zip` from the [newest release](../../releases/latest), and
+unpack it. Windows can warn about it, because the program is not signed. For a change that is not released yet, open the newest
 green [Windows build](../../actions/workflows/windows.yml) and download `cbf-editor-windows`.
 
 **Does it not find the CAD program?** The message in the window says what to do. In

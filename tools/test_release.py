@@ -4,9 +4,12 @@
 architecture: [ARCH-RELEASE-01]
 """
 
+import tempfile
 import unittest
+from pathlib import Path
+from zipfile import ZipFile
 
-from release import newest, raised, with_version
+from release import newest, raised, with_version, zipped
 
 CHANGELOG = """# Changelog
 
@@ -42,6 +45,18 @@ class Release(unittest.TestCase):
         """A release would silently not come."""
         with self.assertRaises(ValueError):
             newest("## Unreleased\n\n## Version 0.10\n")
+
+    def test_the_download(self):
+        """People would unpack something else than the program."""
+        with tempfile.TemporaryDirectory() as name:
+            program = Path(name, "cbf-editor.exe")
+            program.write_bytes(b"program" * 1000)
+            path = zipped(program, Path(name))
+            self.assertEqual(path.name, "cbf-editor-windows.zip")
+            with ZipFile(path) as file:
+                self.assertEqual(file.namelist(), ["cbf-editor.exe"])
+                self.assertEqual(file.read("cbf-editor.exe"), program.read_bytes())
+            self.assertLess(path.stat().st_size, program.stat().st_size)
 
 
 if __name__ == "__main__":

@@ -13,8 +13,10 @@ import argparse
 import re
 import subprocess
 import sys
+import tempfile
 from datetime import date
 from pathlib import Path
+from zipfile import ZIP_DEFLATED, ZipFile
 
 ROOT = Path(__file__).resolve().parent.parent
 CBF = ROOT / "vendor/cbf"
@@ -115,6 +117,14 @@ def check() -> tuple[str, str] | None:
     return found
 
 
+def zipped(program: Path, folder: Path) -> Path:
+    """Put the program in a zip, which is less than half as large."""
+    path = folder / f"{program.stem}-windows.zip"
+    with ZipFile(path, "w", ZIP_DEFLATED, compresslevel=9) as file:
+        file.write(program, program.name)
+    return path
+
+
 def publish(program: Path) -> None:
     found = check()
     if not found:
@@ -126,10 +136,11 @@ def publish(program: Path) -> None:
         print(f"{tag} is released already.")
         return
     commit = run("git", "rev-parse", "HEAD")
-    # The file is part of this command, so a release without the program never appears.
-    create = ("gh", "release", "create", tag, str(program.resolve()))
     title = f"--title=CBF Editor {version}"
-    print(run(*create, f"--target={commit}", title, "--notes-file=-", text=notes))
+    with tempfile.TemporaryDirectory() as folder:
+        # The file is part of this command, so a release without the program never appears.
+        create = ("gh", "release", "create", tag, str(zipped(program, Path(folder))))
+        print(run(*create, f"--target={commit}", title, "--notes-file=-", text=notes))
 
 
 def main() -> int:

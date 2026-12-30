@@ -6,6 +6,8 @@ version says which CBF is inside; the
 
 ## Unreleased
 
+- The download is a zip with the program, of 21 MB in place of 50 MB.
+
 ## 0.1.0 - 2026-12-30
 
 With CBF 0.2.0 inside.
