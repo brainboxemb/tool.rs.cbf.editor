@@ -63,7 +63,7 @@ a Python program, and the assistant can run one.
 You need [Rust](https://rustup.rs). CBF is a submodule, so clone with it:
 
 ```shell
-git clone --recurse-submodules https://github.com/brainboxemb/tool.rs.cbf.remote
+git clone --recurse-submodules https://github.com/brainboxemb/tool.rs.cbf.editor
 cargo run -- vendor/cbf/examples
 ```
 
