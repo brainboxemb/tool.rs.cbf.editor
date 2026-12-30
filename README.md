@@ -40,9 +40,9 @@ there.
   [modeling guide](https://github.com/brainboxemb/lib.py.cad.cbf/blob/main/docs/guide/modeling.md)
   tells how to write one.
 
-**Get the program.** Every [Windows build on GitHub](../../actions/workflows/windows.yml) builds it. Open
-the newest green one and download `cbf-editor-windows`. Windows can warn about it, because the
-program is not signed.
+**Get the program.** Download `cbf-editor.exe` from the [newest release](../../releases/latest). Windows
+can warn about it, because the program is not signed. For a change that is not released yet, open the newest
+green [Windows build](../../actions/workflows/windows.yml) and download `cbf-editor-windows`.
 
 **Does it not find the CAD program?** The message in the window says what to do. In
 SolidCraft the control port must be on; for MitCAD, `mitcad-cli` must be installed.
@@ -91,38 +91,7 @@ This is off until you turn it on.
 Your text is safe: the assistant is refused when it would overwrite what you typed. But a model is
 a Python program, and the assistant can run one.
 
-## Develop it
-
-You need [Rust](https://rustup.rs). CBF is a submodule, so clone with it:
-
-```shell
-git clone --recurse-submodules https://github.com/brainboxemb/tool.rs.cbf.editor
-cargo run -- vendor/cbf/examples
-```
-
-Before a pull request:
-
-```shell
-cargo fmt --check
-cargo clippy --all-targets -- -D warnings
-cargo test
-```
-
-These tests need no CAD program. To also build models in the real windows, open the programs
-and name them. The tests open new designs there and leave some of them open.
-
-```shell
-CBF_EDITOR_CAD=solidcraft,mitcad cargo test open_program
-```
-
-- [Architecture](docs/architecture.md): the parts, with a page for every choice.
-- [Fast builds](docs/architecture/build.md): read this before you change a dependency or a workflow.
-- The title of the window shows the version. Raise it in `Cargo.toml` with every change that
-  people can notice.
-- To use a newer CBF, check out that version in `vendor/cbf` and commit the submodule. Run
-  `git -C vendor/cbf fetch --tags` too: the program shows the version that Git counts from them.
-- Do not run `cargo update` without care. RustPython only works with the exact versions of
-  the `rustpython-ruff` packages in `Cargo.lock`.
+Do you want to change this program, or make a new version of it? See [CONTRIBUTING](CONTRIBUTING.md).
 
 [MIT license](LICENSE). The icons in the window are from [Phosphor](https://phosphoricons.com), also
 with the MIT license.

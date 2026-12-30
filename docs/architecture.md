@@ -101,4 +101,5 @@ An assistant sees each of these as a tool. `src/api/mod.rs` describes them.
 | [The open SolidCraft](architecture/solidcraft.md) | how we find it and talk to it |
 | [The open MitCAD](architecture/mitcad.md) | how we find it and talk to it |
 | [Fast builds](architecture/build.md) | how we compile large libraries only once, and what we test |
+| [A new version](architecture/release.md) | how a new version is made and released, and with which CBF |
 | [Headers](architecture/headers.md) | why every file starts with a text |

@@ -1,0 +1,15 @@
+# Changelog
+
+What you notice when you use CBF Editor. What is merged after the last release is under *Unreleased*. Each
+version says which CBF is inside; the
+[changelog of CBF](https://github.com/brainboxemb/lib.py.cad.cbf/blob/main/CHANGELOG.md) tells what is new in that.
+
+## Unreleased
+
+The first release with a number of its own.
+
+- Write CBF models, and build them in the SolidCraft or MitCAD that you have open. A mistake shows its line.
+- Have 5 folders open, and use models from another folder with `proj.yml`.
+- See every command that went to the CAD program, with its answer.
+- Let an AI assistant work in the same window, through MCP.
+- See which version of CBF is inside, in the title of the window and in the settings.
