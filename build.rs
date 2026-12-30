@@ -46,7 +46,8 @@ fn main() {
     }
 }
 
-/// Give the program the day and the commit of CBF. CBF has no version numbers yet that differ.
+/// Give the program the version and the commit of CBF, such as `0.2.0.dev3 (1a2b3c4)`. Git counts the
+/// merges after the last release, as CBF does itself. Without a release it is the day of the commit.
 fn tell_version(cbf: &Path) {
     let git = |arguments: &[&str]| {
         let output = Command::new("git").current_dir(cbf).args(arguments).output().ok()?;
@@ -58,9 +59,27 @@ fn tell_version(cbf: &Path) {
     {
         println!("cargo:rerun-if-changed={head}");
     }
-    let version = git(&["log", "-1", "--format=%cs (%h)", "--abbrev=7"]);
+    let version = git(&["describe", "--tags", "--long", "--abbrev=7", "--match=v[0-9]*"])
+        .and_then(|described| count(&described))
+        .or_else(|| git(&["log", "-1", "--format=%cs (%h)", "--abbrev=7"]));
     let version = version.expect("Git knows the commit of vendor/cbf");
     println!("cargo:rustc-env=CBF_VERSION={version}");
+}
+
+/// Turn `v0.1.0-3-g1a2b3c4` into `0.2.0.dev3 (1a2b3c4)`, and `v0.1.0-0-g1a2b3c4` into
+/// `0.1.0 (1a2b3c4)`.
+fn count(described: &str) -> Option<String> {
+    let mut parts = described.strip_prefix('v')?.rsplitn(3, '-');
+    let commit = parts.next()?.strip_prefix('g')?;
+    let merges = parts.next()?;
+    let release = parts.next()?;
+    if merges == "0" {
+        return Some(format!("{release} ({commit})"));
+    }
+    let mut numbers = release.split('.');
+    let major = numbers.next()?;
+    let minor: u32 = numbers.next()?.parse().ok()?;
+    Some(format!("{major}.{}.0.dev{merges} ({commit})", minor + 1))
 }
 
 fn collect(folder: &Path, files: &mut Vec<PathBuf>) {
