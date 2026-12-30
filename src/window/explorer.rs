@@ -1,4 +1,4 @@
-//! Draw the explorer: the models of a folder, by title.
+//! Draw the explorer: the models of the open folders, by title.
 //!
 //! ---
 //! architecture: [ARCH-WINDOW-01, ARCH-EXPLORER-01]
@@ -12,12 +12,8 @@ use egui_phosphor::regular as icons;
 use std::path::{Path, PathBuf};
 
 pub struct Explorer<'a> {
-    pub folder: Option<&'a Path>,
-    pub models: &'a Folder,
-    /// The folders of the project that are not there.
-    pub missing: &'a [String],
-    /// What is wrong in the project file.
-    pub problem: Option<&'a str>,
+    pub folders: &'a [PathBuf],
+    pub models: &'a [(PathBuf, Option<Folder>)],
     pub is_scanning: bool,
     /// The file in front in the editor.
     pub active: Option<PathBuf>,
@@ -31,18 +27,18 @@ impl Explorer<'_> {
 
     fn contents(&self, ui: &mut egui::Ui, filter: &mut String) -> Option<Action> {
         ui.add_space(4.0);
-        let Some(folder) = self.folder else {
-            ui.label("Open a folder to see the CBF models in it.");
+        if self.folders.is_empty() {
+            ui.label("Add a folder to see the CBF models in it.");
             return ui
                 .button(icon_text(
                     ui,
-                    icons::FOLDER_OPEN,
+                    icons::FOLDER_PLUS,
                     colors::of(ui).amber,
                     "Choose a folder…",
                 ))
                 .clicked()
                 .then_some(Action::ChooseFolder);
-        };
+        }
         let mut action = None;
         ui.horizontal(|ui| {
             if ui
@@ -52,38 +48,74 @@ impl Explorer<'_> {
             {
                 action = Some(Action::Do(Command::ListModels { search: None }));
             }
-            let project = ui.button(icons::FOLDERS);
-            if project.on_hover_text("Folders of this project").clicked() {
-                action = Some(Action::ToggleProject);
-            }
-            let name = folder.file_name().unwrap_or(folder.as_os_str());
-            let name = RichText::new(name.to_string_lossy()).strong();
-            ui.add(egui::Label::new(name).truncate())
-                .on_hover_text(folder.display().to_string());
+            let search = egui::TextEdit::singleline(filter).hint_text("Search models");
+            ui.add(search.desired_width(f32::INFINITY));
         });
-        let red = ui.visuals().error_fg_color;
-        if let Some(problem) = self.problem {
-            ui.colored_label(red, problem);
-        }
-        for missing in self.missing {
-            ui.colored_label(red, format!("Folder not found: {missing}"));
-        }
-        let search = egui::TextEdit::singleline(filter).hint_text("Search models");
-        ui.add(search.desired_width(f32::INFINITY));
         ui.add_space(4.0);
         egui::ScrollArea::both().auto_shrink(false).show(ui, |ui| {
             ui.style_mut().wrap_mode = Some(egui::TextWrapMode::Extend);
-            let found = self.models.filter(filter);
-            if !found.is_empty() {
-                // While searching, all folders are open, or the answer could be hidden.
-                self.show_folder(ui, &found, !filter.is_empty(), &mut action);
-            } else if self.is_scanning {
-                ui.spinner();
-            } else {
-                ui.weak("No models found.");
+            for folder in self.folders {
+                self.show_open_folder(ui, folder, filter, &mut action);
             }
         });
         action
+    }
+
+    /// Draw one of the folders that the user added, with a button to close it.
+    fn show_open_folder(
+        &self,
+        ui: &mut egui::Ui,
+        folder: &Path,
+        filter: &str,
+        action: &mut Option<Action>,
+    ) {
+        use egui::collapsing_header::CollapsingState;
+        let id = ui.make_persistent_id(folder);
+        let mut state = CollapsingState::load_with_default_open(ui.ctx(), id, true);
+        if !filter.is_empty() {
+            state.set_open(true);
+        }
+        let header = state.show_header(ui, |ui| {
+            let name = RichText::new(self.name(folder)).strong();
+            ui.label(name).on_hover_text(folder.display().to_string());
+            let close = ui.add(egui::Button::new(icons::FOLDER_MINUS).frame(false));
+            if close.on_hover_text("Remove this folder from the list").clicked() {
+                let folder = folder.to_owned();
+                *action = Some(Action::Do(Command::CloseFolder { folder }));
+            }
+        });
+        header.body(|ui| {
+            let found = self.models.iter().find(|(path, _)| path == folder);
+            match found {
+                Some((_, Some(models))) => {
+                    let models = models.filter(filter);
+                    if models.is_empty() {
+                        ui.weak("No models found.");
+                    }
+                    // While searching, all folders are open, or the answer could be hidden.
+                    self.show_folder(ui, &models, !filter.is_empty(), action);
+                }
+                Some((_, None)) => {
+                    ui.colored_label(ui.visuals().error_fg_color, "Folder not found.");
+                }
+                None if self.is_scanning => {
+                    ui.spinner();
+                }
+                None => {}
+            }
+        });
+    }
+
+    /// Name a folder. Many are called `models`, and then the folder above it tells which one.
+    fn name(&self, folder: &Path) -> String {
+        let last = folder.file_name().unwrap_or(folder.as_os_str());
+        let same = self.folders.iter().filter(|one| one.file_name() == folder.file_name());
+        match folder.parent().and_then(Path::file_name) {
+            Some(above) if same.count() > 1 => {
+                format!("{}/{}", above.to_string_lossy(), last.to_string_lossy())
+            }
+            _ => last.to_string_lossy().into_owned(),
+        }
     }
 
     fn show_folder(

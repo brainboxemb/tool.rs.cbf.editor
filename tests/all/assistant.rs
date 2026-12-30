@@ -139,62 +139,86 @@ fn an_assistant_makes_a_part() {
 /// A model in the workspace imports one of the catalog, which is another folder. A change with a
 /// mistake must leave the file as it is, or the next run fails for a reason that nobody sees.
 #[test]
-fn a_project_has_more_folders() {
+fn a_model_imports_from_another_folder() {
     let open = Open::new();
     let catalog = tempfile::tempdir().unwrap();
     fs::create_dir(catalog.path().join("knob")).unwrap();
     fs::write(catalog.path().join("knob/knob.py"), BOX).unwrap();
     let file = open.write("import knob\nmodel = knob.model\n");
-    let run = || open.call("run_model", json!({"file": file}));
-    let problem = run().unwrap()["problem"]["text"].to_string();
-    assert!(problem.contains("No module named 'knob'"), "{problem}");
+    let set = |folders: Value| {
+        open.call("set_import_paths", json!({"file": file, "folders": folders}))
+    };
+    let refused = set(json!([catalog.path()])).unwrap_err();
+    assert!(refused.contains("no file yet"), "{refused}");
+    open.call("save_model", json!({"file": file, "path": "plate.py"})).unwrap();
+    // An open catalog is only to look at. A model must not depend on what is open.
+    open.call("open_folder", json!({"folder": catalog.path()})).unwrap();
+    let run = || open.call("run_model", json!({"file": file})).unwrap();
+    let problem = run()["problem"]["text"].to_string();
+    assert!(problem.contains("name its folder in proj.yml"), "{problem}");
 
-    let set = |params: Value| open.call("set_project", params);
-    let status = set(json!({"import_paths": [catalog.path()]})).unwrap();
-    let project = &status["project"];
-    assert_eq!(project["model_folders"], json!(["."]));
-    assert!(project["import_paths"][0].as_str().unwrap().starts_with("../"), "{project}");
-    assert_eq!(run().unwrap()["problem"], Value::Null);
-    let models = open.call("list_models", json!({})).unwrap();
-    assert_eq!(models["models"].as_array().unwrap().len(), 1, "only to import: {models}");
+    let changed = set(json!([catalog.path()])).unwrap();
+    let list = &changed["import_paths"];
+    assert!(list[0].as_str().unwrap().starts_with("../"), "{list}");
+    assert_eq!(run()["problem"], Value::Null);
 
     let path = open.models.path().join("proj.yml");
     let text = fs::read_to_string(&path).unwrap();
-    assert!(set(json!({"model_folders": ["nowhere"]})).unwrap_err().contains("no folder"));
-    let folder = |number: usize| {
-        let folder = catalog.path().join(number.to_string());
-        fs::create_dir(&folder).unwrap();
-        folder
-    };
-    let six: Vec<_> = (0..6).map(folder).collect();
-    assert!(set(json!({"model_folders": six})).unwrap_err().contains("at most 5"));
+    assert!(set(json!(["nowhere"])).unwrap_err().contains("no folder"));
     assert_eq!(fs::read_to_string(&path).unwrap(), text);
-
-    let both = json!({"model_folders": [".", catalog.path()], "import_paths": []});
-    set(both).unwrap();
-    let models = open.call("list_models", json!({})).unwrap();
-    assert_eq!(models["models"].as_array().unwrap().len(), 2, "{models}");
+    fs::write(&path, "import_path: [x]\n").unwrap();
+    assert!(set(json!([])).unwrap_err().contains("only import_paths"));
+    assert!(run()["problem"]["text"].to_string().contains("only import_paths"));
 }
 
-/// Someone writes the project by hand, or gets it from Git. A mistake must stop the run, or the
-/// model silently imports something else. A folder that is away must not stop everything.
+/// The window and CBF both read `proj.yml`, each with its own code. What the window writes must
+/// work in a run, also for a folder with a strange name.
 #[test]
-fn a_mistake_in_a_project_is_told() {
+fn cbf_reads_what_the_window_writes() {
     let open = Open::new();
-    let file = open.write(BOX);
-    let run = || open.call("run_model", json!({"file": file}));
-    let path = open.models.path().join("proj.yml");
-    fs::write(&path, "import_path: [x]\n").unwrap();
-    assert!(run().unwrap_err().contains("import_path is unknown"));
-    assert!(open.call("set_project", json!({"model_folders": ["."]})).is_err());
-    fs::write(&path, "import_paths: [away]\n").unwrap();
-    assert_eq!(run().unwrap()["problem"], Value::Null);
-    open.call("list_models", json!({})).unwrap();
-    let status = open.call("get_status", json!({})).unwrap();
-    assert_eq!(status["project"]["not_found"], json!(["away"]));
-    // The others can still change while it is away.
-    let status = open.call("set_project", json!({"import_paths": [".", "away"]})).unwrap();
-    assert_eq!(status["project"]["import_paths"], json!([".", "away"]));
+    let file = open.write("import knob\nmodel = knob.model\n");
+    open.call("save_model", json!({"file": file, "path": "plate.py"})).unwrap();
+    for name in ["my models", "it's", "a, b", "#1", "a #1", "[x]", "- x", "2024", "{a} & b"]
+    {
+        let folder = open.models.path().join("..").join(format!(
+            "{}-more/{name}",
+            open.models.path().file_name().unwrap().to_string_lossy()
+        ));
+        fs::create_dir_all(&folder).unwrap();
+        fs::write(folder.join("knob.py"), BOX).unwrap();
+        let params = json!({"file": file, "folders": [folder]});
+        open.call("set_import_paths", params).unwrap();
+        let result = open.call("run_model", json!({"file": file})).unwrap();
+        assert_eq!(result["problem"], Value::Null, "{name}");
+        fs::remove_dir_all(folder.parent().unwrap()).unwrap();
+    }
+}
+
+/// The user adds folders to the window. One that is away must be told, and not hide the others.
+#[test]
+fn several_folders_are_open() {
+    let open = Open::new();
+    let place = tempfile::tempdir().unwrap();
+    let folder = |number: usize| {
+        let folder = place.path().join(number.to_string());
+        fs::create_dir(&folder).unwrap();
+        fs::write(folder.join("knob.py"), BOX).unwrap();
+        folder
+    };
+    let add = |folder: &Path| open.call("open_folder", json!({"folder": folder}));
+    let more: Vec<_> = (0..5).map(folder).collect();
+    for folder in &more[..4] {
+        add(folder).unwrap();
+    }
+    let found = add(&more[0]).unwrap();
+    assert_eq!(found["folders"].as_array().unwrap().len(), 5);
+    assert_eq!(found["models"].as_array().unwrap().len(), 5);
+    assert!(add(&more[4]).unwrap_err().contains("At most 5"));
+    fs::remove_dir_all(&more[1]).unwrap();
+    let found = open.call("close_folder", json!({"folder": more[0]})).unwrap();
+    assert_eq!(found["not_found"], json!([more[1]]));
+    assert_eq!(found["models"].as_array().unwrap().len(), 3);
+    assert!(open.call("close_folder", json!({"folder": more[0]})).is_err());
 }
 
 /// The user and an assistant work in the same text. When the user has typed in the meantime,

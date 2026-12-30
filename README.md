@@ -13,7 +13,7 @@ or MitCAD. It is one program: Python and CBF are inside it.
 ## Use it
 
 1. Open SolidCraft or MitCAD.
-2. Start `cbf-editor.exe`, and choose the folder with your models.
+2. Start `cbf-editor.exe`, and add the folder with your models.
 3. Click a model in the explorer, choose SolidCraft or MitCAD, and press Run (F5).
 
 The model appears in a new tab of the CAD program. Below the editor you see the volume and
@@ -27,9 +27,11 @@ there.
 - **Commands, next to Result, shows what went to the CAD program.** Click a line
   to see the whole command and its answer beside the list. The arrow keys go to the next one.
 - **Run uses the text in the editor**, also when it is not saved yet.
+- **You can have 5 folders open**, such as your workspace and the catalog. The button beside its name
+  removes a folder from the list, and not from your computer.
 - **A model can use a shape of another model:** `import star_knob` finds `star_knob.py` beside it, or
-  anywhere in the folder that you opened. For models in another place, see
-  [A project with more folders](#a-project-with-more-folders).
+  anywhere in the open folder that the model is in. For a model in another folder, see
+  [Use models from another folder](#use-models-from-another-folder).
 - **A folder can have one model with helpers.** In `star_knob`, the explorer shows only `star_knob.py`. A
   `detailed.py` beside it is a helper: you can import it, and open it with *Open…*. Without a file
   with the name of the folder, you see all models in it.
@@ -46,28 +48,29 @@ program is not signed.
 SolidCraft the control port must be on; for MitCAD, `mitcad-cli` must be installed.
 See [SolidCraft](docs/architecture/solidcraft.md) and [MitCAD](docs/architecture/mitcad.md).
 
-## A project with more folders
+## Use models from another folder
 
-A folder with models needs nothing else. To use models from another folder too, such as the catalog,
-click the button with the folders above the explorer. That makes `proj.yml` in the folder that you
-opened. You can also write it yourself:
+You work on `rail_clamp` in your workspace, and it needs a knob of the catalog. Then a file `proj.yml`
+beside the model says where the catalog is:
 
-```yaml
-# Your own models. You see them in the explorer, to open and change them.
-model_folders:
-  - models
-
-# Models that yours only use. You do not see them in the explorer.
-import_paths:
-  - ../catalog.cad.cbf/models
+```text
+workspace.cad.cbf/models/rail_clamp/rail_clamp.py    says: import star_knob
+workspace.cad.cbf/models/rail_clamp/proj.yml
+catalog.cad.cbf/models/star_knob/star_knob.py
 ```
 
-For example, you work on `models/clamp/clamp.py`. That is in the explorer. It needs a knob of the
-catalog, so it says `import star_knob`. CBF finds `star_knob.py` with `import_paths`, and the other
-models of the catalog do not fill your explorer.
+```yaml
+import_paths:
+  - ../../../catalog.cad.cbf/models
+```
 
-Paths start at the file, and each list has at most 5 folders. When a name is in more folders, the
-first one wins: first `model_folders`, then `import_paths`. [Why it works like this](docs/architecture/project.md).
+- Paths start at `proj.yml`. The folders in them count too, and the first that has the name wins.
+- *Imports…* in the toolbar shows and changes this list for the model in front.
+- A model that uses nothing from elsewhere needs no `proj.yml`.
+- A model that you import uses its own `proj.yml`, so you do not repeat its folders.
+
+This is not the list of folders in the explorer. That one is only for what you see, and a model builds
+the same whether the catalog is open there or not. [Why it works like this](docs/architecture/project.md).
 
 ## Let an AI assistant use it
 

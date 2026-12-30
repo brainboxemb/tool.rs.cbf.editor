@@ -1,7 +1,6 @@
-//! Read and write `proj.yml`, which says where the models of a folder are.
+//! Read and write `proj.yml` beside a model, which says where it finds the models that it imports.
 //!
-//! A folder without this file is a project too: all its models are shown, and nothing outside it
-//! can be imported.
+//! CBF reads the file itself during a run. This is for the window and the assistants.
 //!
 //! ---
 //! architecture: [ARCH-PROJECT-01]
@@ -14,46 +13,24 @@ use yaml_edit::{Document, Sequence, YamlNode};
 
 pub const FILE: &str = "proj.yml";
 
-/// The most folders in a list. Every run looks through all of them.
-pub const MOST_FOLDERS: usize = 5;
-
-const MODEL_FOLDERS: &str = "model_folders";
 const IMPORT_PATHS: &str = "import_paths";
 
 /// The text of a new file. It explains itself to whoever finds it in Git.
 const NEW: &str = "\
-# Where CBF Editor finds models. A path starts at this file. A list has at most 5 folders.
-# When two folders have a model with the same name, an import gets the first one.
-
-# Your own models. You see them in the explorer, to open and change them.
-model_folders:
-  - .
-
-# Models that yours only use, such as a catalog. You do not see them in the explorer.
-# With ../catalog.cad.cbf/models here, a model of yours can say: import star_knob
-import_paths: []
+# Where the model beside this file finds the models that it imports. A path starts at this file.
+import_paths:
 ";
 
-/// The two lists of folders, as they are written in the file.
-#[derive(Clone, Debug, PartialEq)]
+/// The list of folders, as it is written in the file.
+#[derive(Clone, Debug, Default, PartialEq)]
 pub struct Project {
-    pub model_folders: Vec<String>,
     pub import_paths: Vec<String>,
 }
 
-impl Default for Project {
-    fn default() -> Self {
-        Self { model_folders: vec![".".into()], import_paths: Vec::new() }
-    }
-}
-
 impl Project {
-    /// Read the project of a folder. The error is for the user.
+    /// Read the project in the folder of a model. The error is for the user.
     pub fn read(folder: &Path) -> Result<Self, String> {
-        match read_text(folder)? {
-            Some(text) => Self::parse(&text),
-            None => Ok(Self::default()),
-        }
+        read_text(folder)?.map_or_else(|| Ok(Self::default()), |text| Self::parse(&text))
     }
 
     fn parse(text: &str) -> Result<Self, String> {
@@ -61,49 +38,40 @@ impl Project {
         let Some(document) = parse(text)? else {
             return Ok(project);
         };
-        let mapping = document.as_mapping();
-        let mapping = mapping.ok_or_else(|| {
-            format!("{FILE}: write a name and a list, such as {MODEL_FOLDERS}: [models].")
-        })?;
-        for (name, value) in mapping.iter() {
-            let name = name.as_scalar().map(|name| name.as_string()).unwrap_or_default();
-            let list = match name.as_str() {
-                MODEL_FOLDERS => &mut project.model_folders,
-                IMPORT_PATHS => &mut project.import_paths,
-                _ => {
-                    return Err(format!(
-                        "{FILE}: {name} is unknown. Use {MODEL_FOLDERS} and {IMPORT_PATHS}."
-                    ));
-                }
+        let wrong =
+            || format!("{FILE}: only {IMPORT_PATHS} can be here, with a list of folders.");
+        for (name, value) in document.as_mapping().ok_or_else(wrong)?.iter() {
+            let name = name.as_scalar().map(|name| name.as_string());
+            if name.as_deref() != Some(IMPORT_PATHS) {
+                return Err(wrong());
+            }
+            project.import_paths = match value.as_sequence() {
+                Some(list) => entries(list).ok_or_else(wrong)?,
+                None if value.to_string().trim().is_empty() => Vec::new(),
+                None => return Err(wrong()),
             };
-            let folders = value.as_sequence().and_then(entries);
-            *list = folders.ok_or_else(|| {
-                format!("{FILE}: {name} must be a list of folders, such as [models].")
-            })?;
-            check_length(&name, list)?;
         }
         Ok(project)
     }
 
-    /// Write the lists to the file, and leave everything else in it as it is.
+    /// Write the list to the file, and leave everything else in it as it is.
     pub fn write(&self, folder: &Path) -> Result<(), String> {
-        check_length(MODEL_FOLDERS, &self.model_folders)?;
-        check_length(IMPORT_PATHS, &self.import_paths)?;
         let mut text = read_text(folder)?.unwrap_or_else(|| NEW.into());
-        for (name, list) in
-            [(MODEL_FOLDERS, &self.model_folders), (IMPORT_PATHS, &self.import_paths)]
-        {
-            let document = parse(&text)?;
-            let old = document.as_ref().and_then(|document| document.get_sequence(name));
-            if let (Some(document), Some(old)) = (document, old) {
-                replace(&old, list);
-                text = document.to_string();
-            } else if !list.is_empty() {
-                text = text.trim_end().to_owned() + &format!("\n\n{name}: []\n");
-                let document = parse(&text)?.ok_or("There is no text to change.")?;
-                if let Some(new) = document.get_sequence(name) {
-                    replace(&new, list);
-                }
+        let document = parse(&text)?;
+        let old =
+            document.as_ref().and_then(|document| document.get_sequence(IMPORT_PATHS));
+        if let (Some(document), Some(old)) = (document, old) {
+            replace(&old, &self.import_paths);
+            text = document.to_string();
+        } else {
+            // There is no list yet, so only comments and perhaps the name.
+            let is_name = |line: &&str| line.trim_end() != format!("{IMPORT_PATHS}:");
+            text = text.lines().filter(is_name).map(|line| format!("{line}\n")).collect();
+            text += &format!("{IMPORT_PATHS}:\n  - x\n");
+            if let Some(document) = parse(&text)?
+                && let Some(list) = document.get_sequence(IMPORT_PATHS)
+            {
+                replace(&list, &self.import_paths);
                 text = document.to_string();
             }
         }
@@ -142,15 +110,9 @@ impl Project {
         Ok(list)
     }
 
-    /// Return the folders in which a model can find another one. The first that has it wins.
-    pub fn model_path(&self, folder: &Path) -> Vec<PathBuf> {
-        let entries = self.model_folders.iter().chain(&self.import_paths);
-        entries.map(|entry| full(folder, entry)).collect()
-    }
-
     /// Return the folders that are not there.
     pub fn missing(&self, folder: &Path) -> Vec<String> {
-        let entries = self.model_folders.iter().chain(&self.import_paths);
+        let entries = self.import_paths.iter();
         entries.filter(|entry| !full(folder, entry).is_dir()).cloned().collect()
     }
 }
@@ -180,13 +142,6 @@ fn entries(list: &Sequence) -> Option<Vec<String>> {
     list.values().map(text).collect()
 }
 
-fn check_length(name: &str, list: &[String]) -> Result<(), String> {
-    if list.len() > MOST_FOLDERS {
-        return Err(format!("{FILE}: {name} can have at most {MOST_FOLDERS} folders."));
-    }
-    Ok(())
-}
-
 /// Put other folders in a list. A folder that stays in its place keeps the comment beside it.
 fn replace(list: &Sequence, new: &[String]) {
     let mut old = entries(list).unwrap_or_default();
@@ -211,9 +166,8 @@ fn replace(list: &Sequence, new: &[String]) {
     }
 }
 
-/// Return the whole path of a folder in the file, without `..` in it. Otherwise one file could
-/// be open twice, under two names.
-pub fn full(folder: &Path, entry: &str) -> PathBuf {
+/// Return the whole path of a folder in the file, without `..` in it.
+fn full(folder: &Path, entry: &str) -> PathBuf {
     let mut path = PathBuf::new();
     for part in folder.join(entry).components() {
         match part {
@@ -246,27 +200,30 @@ fn relative(folder: &Path, path: &Path) -> String {
 mod tests {
     use super::*;
 
-    fn lists(models: &[&str], import_paths: &[&str]) -> Project {
-        let list = |entries: &[&str]| entries.iter().map(|&entry| entry.into()).collect();
-        Project { model_folders: list(models), import_paths: list(import_paths) }
+    fn project(folders: &[&str]) -> Project {
+        Project { import_paths: folders.iter().map(|&folder| folder.into()).collect() }
     }
 
-    /// People write this file by hand. What they leave out has a good value, and a mistake must
-    /// be told, or a folder is missing and nobody knows why.
+    /// People write this file by hand. A mistake must be told, or a folder is missing and nobody
+    /// knows why.
     #[test]
     fn a_file_is_read_or_refused_with_a_reason() {
-        assert_eq!(Project::parse("").unwrap(), lists(&["."], &[]));
-        assert_eq!(Project::parse("# later\n").unwrap(), lists(&["."], &[]));
-        assert_eq!(Project::parse("model_folders: [2024]").unwrap(), lists(&["2024"], &[]));
-        let both = "model_folders:\n  - 'a'\n  - b\nimport_paths: ['../c']\n";
-        assert_eq!(Project::parse(both).unwrap(), lists(&["a", "b"], &["../c"]));
+        for (text, folders) in [
+            ("", &[][..]),
+            ("# later\n", &[]),
+            ("import_paths:\n", &[]),
+            ("import_paths: [../a, 2024]", &["../a", "2024"]),
+            ("import_paths:\n  - '../a' # why\n  - b\n", &["../a", "b"]),
+        ] {
+            assert_eq!(Project::parse(text), Ok(project(folders)), "{text:?}");
+        }
         for (text, reason) in [
-            ("models: [a]", "models is unknown"),
-            ("- a", "a name and a list"),
-            ("model_folders: a", "must be a list"),
-            ("model_folders: [[a]]", "must be a list"),
-            ("model_folders: [1, 2, 3, 4, 5, 6]", "at most 5"),
-            ("model_folders: [", "line 1"),
+            ("import_path: [a]", "only import_paths"),
+            ("schema: 1\nimport_paths: []", "only import_paths"),
+            ("- a", "only import_paths"),
+            ("import_paths: a", "only import_paths"),
+            ("import_paths: [[a]]", "only import_paths"),
+            ("import_paths: [", "line 1"),
         ] {
             let problem = Project::parse(text).unwrap_err();
             assert!(problem.contains(reason), "{problem}");
@@ -279,51 +236,45 @@ mod tests {
     fn a_change_keeps_the_rest_of_the_file() {
         let place = tempfile::tempdir().unwrap();
         let file = place.path().join(FILE);
-        let old = "# mine\r\nmodel_folders:\r\n  # new\r\n  - 'a' # first\r\n\r\nimport_paths: ['b', 'c'] # old\r\n";
+        let old =
+            "# mine\r\nimport_paths:\r\n  # new\r\n  - 'a' # first\r\n  - b\r\n# end\r\n";
         fs::write(&file, old).unwrap();
-        lists(&["a"], &["b", "c"]).write(place.path()).unwrap();
+        project(&["a", "b"]).write(place.path()).unwrap();
         assert_eq!(fs::read_to_string(&file).unwrap(), old);
-        lists(&["a", "d"], &["c"]).write(place.path()).unwrap();
-        let new = "# mine\r\nmodel_folders:\r\n  # new\r\n  - 'a' # first\r\n  - d\r\n\r\nimport_paths: ['c'] # old\r\n";
-        assert_eq!(fs::read_to_string(&file).unwrap(), new);
+        project(&["a", "c"]).write(place.path()).unwrap();
+        assert_eq!(fs::read_to_string(&file).unwrap(), old.replace("- b", "- c"));
     }
 
     /// Every change must end in the file as it was asked, whatever was in it. An empty list and
     /// a name with a strange character are where YAML goes wrong.
     #[test]
     fn every_change_can_be_read_again() {
-        let place = tempfile::tempdir().unwrap();
         let olds = [
-            "model_folders:\n- a\n- b\n",
-            "model_folders: [a, b, c]\nimport_paths:\n  - x\n",
-            "import_paths: []",
-            "# only a comment\n",
-            "",
+            None,
+            Some("import_paths:\n- a\n- b\n"),
+            Some("import_paths: [a, b, c]"),
+            Some("import_paths: []\n"),
+            Some("# why\nimport_paths:\n"),
+            Some("# only a comment"),
+            Some(""),
         ];
         for old in olds {
-            fs::write(place.path().join(FILE), old).unwrap();
-            for (models, import_paths) in [
-                (&["b", "a"][..], &["../x"][..]),
-                (&[], &["x", "D:\\my models", "it's: #1"]),
-                (&["c", "a", "b"], &[]),
-                (&["."], &["-", "x"]),
+            let place = tempfile::tempdir().unwrap();
+            if let Some(old) = old {
+                fs::write(place.path().join(FILE), old).unwrap();
+            }
+            for folders in [
+                &["b", "a"][..],
+                &["x", "D:\\my models", "it's: #1"],
+                &[],
+                &["c", "a", "b"],
+                &["-", "x"],
             ] {
-                let project = lists(models, import_paths);
-                assert_eq!(project.write(place.path()), Ok(()), "{old:?} {project:?}");
-                assert_eq!(Project::read(place.path()), Ok(project), "{old:?}");
+                let new = project(folders);
+                assert_eq!(new.write(place.path()), Ok(()), "{old:?} {new:?}");
+                assert_eq!(Project::read(place.path()), Ok(new), "{old:?}");
             }
         }
-    }
-
-    /// A new file must be readable for us and explain itself to others.
-    #[test]
-    fn a_new_file_explains_itself() {
-        let place = tempfile::tempdir().unwrap();
-        let project = lists(&["."], &["../catalog/models"]);
-        project.write(place.path()).unwrap();
-        assert_eq!(Project::read(place.path()), Ok(project));
-        let text = fs::read_to_string(place.path().join(FILE)).unwrap();
-        assert!(text.starts_with("# Where") && text.contains("import_paths: [../"));
     }
 
     /// The workspace and the catalog are side by side, but not in the same place on every
@@ -331,11 +282,9 @@ mod tests {
     #[test]
     fn a_path_starts_at_the_file() {
         let folder = Path::new("/work/space");
-        assert_eq!(full(folder, "../catalog/./models"), Path::new("/work/catalog/models"));
-        assert_eq!(
-            relative(folder, Path::new("/work/catalog/models")),
-            "../catalog/models"
-        );
+        let catalog = Path::new("/work/catalog/models");
+        assert_eq!(full(folder, "../catalog/./models"), catalog);
+        assert_eq!(relative(folder, catalog), "../catalog/models");
         assert_eq!(relative(folder, Path::new("/work/space/models")), "models");
         assert_eq!(relative(folder, folder), ".");
     }

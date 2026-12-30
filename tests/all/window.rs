@@ -250,27 +250,40 @@ fn the_user_and_an_assistant_share_the_window() {
     assert!(typed.contains("# mine") && !typed.contains("# yours"), "{typed}");
 }
 
-/// The user must see which folders are used, and in which order, because the order decides which
-/// model an import gets. A folder that is gone must say so.
+/// The user must see where a model finds the ones that it imports, and in which order, because
+/// the first one wins. A folder that is gone must say so.
 #[test]
-fn the_folders_of_a_project_can_be_changed() {
+fn the_folders_to_import_from_can_be_changed() {
     let mut screen = Screen::new();
-    let file = screen.folder.path().join("proj.yml");
-    fs::write(&file, "model_folders: [hook]\nimport_paths: [knob, away]\n").unwrap();
-    screen.click(icons::ARROWS_CLOCKWISE);
-    screen.wait_for("Folder not found: away");
-    assert!(screen.shows("Wall hook") && !screen.shows("Star knob"));
-    screen.click(icons::FOLDERS);
-    assert!(screen.shows("Only to import"));
-    let press = |screen: &mut Screen, icon: &str, index: usize| {
-        screen.harness.get_all_by_label(icon).nth(index).unwrap().click();
+    let file = screen.folder.path().join("hook/proj.yml");
+    fs::write(&file, "import_paths: [../knob, ../away]\n").unwrap();
+    screen.click("Wall hook");
+    screen.click("Imports…");
+    assert!(screen.shows("../away") && screen.shows("Not found"));
+    let press = |screen: &mut Screen, icon: &str| {
+        screen.harness.get_all_by_label(icon).last().unwrap().click();
         screen.harness.run_steps(3);
     };
-    // The first is the only folder with models, and after that come the two to import from.
-    press(&mut screen, icons::ARROW_UP, 2);
-    assert!(fs::read_to_string(&file).unwrap().contains("[away, knob]"));
-    press(&mut screen, icons::TRASH, 1);
-    assert!(fs::read_to_string(&file).unwrap().contains("import_paths: [knob]"));
+    press(&mut screen, icons::ARROW_UP);
+    assert!(fs::read_to_string(&file).unwrap().contains("[../away, ../knob]"));
+    press(&mut screen, icons::TRASH);
+    assert!(fs::read_to_string(&file).unwrap().contains("[../away]"));
+}
+
+/// Each open folder has its own place, so that a model of the workspace and one of the catalog are
+/// not mixed up. Removing one from the list must not touch the files in it.
+#[test]
+fn a_folder_can_be_added_and_removed() {
+    let mut screen = Screen::new();
+    let more = tempfile::tempdir().unwrap();
+    fs::write(more.path().join("clamp.py"), HOOK.replace("Wall hook", "Clamp")).unwrap();
+    screen.harness.state_mut().show_folder(more.path().into());
+    screen.wait_for("Clamp");
+    assert!(screen.shows("Wall hook"));
+    screen.harness.get_all_by_label(icons::FOLDER_MINUS).last().unwrap().click();
+    screen.harness.run_steps(3);
+    assert!(screen.shows("Wall hook") && !screen.shows("Clamp"));
+    assert!(more.path().join("clamp.py").exists());
 }
 
 /// Nobody gets in, and no settings of another program change, before the user asks for it.

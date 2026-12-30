@@ -28,7 +28,7 @@ use std::path::PathBuf;
     deny_unknown_fields
 )]
 pub enum Command {
-    /// Show the version of CBF and what is open: the folder with its project, the files with their numbers, the chosen CAD program, and
+    /// Show the version of CBF and what is open: the folders, the files with their numbers, the chosen CAD program, and
     /// the file that is being built. Start here.
     #[schemars(extend("reads" = true))]
     GetStatus {},
@@ -36,27 +36,18 @@ pub enum Command {
     /// write a model.
     #[schemars(extend("reads" = true))]
     ReadGuide {},
-    /// Open a folder with models. It takes the place of the folder that is open now. Files in the
-    /// editor stay open.
+    /// Open a folder with models, beside the folders that are open already. At most 5 can be open.
     OpenFolder {
         /// The full path of the folder.
         folder: PathBuf,
     },
-    /// Choose the folders of the project. This writes them to `proj.yml` in the open folder, and
-    /// makes that file when it is not there. `get_status` shows the lists. A list that you give
-    /// takes the place of the old one, and a list that you leave out stays. A path starts in the
-    /// open folder. When two folders have a model with the same name, an import gets the first.
-    SetProject {
-        /// The folders with the models of the user, at most 5. `list_models` returns these, and
-        /// they can import each other. Without a project file this is only the open folder, written as `.`.
-        #[serde(default)]
-        model_folders: Option<Vec<String>>,
-        /// Folders with models that those only use, at most 5. With a catalog here, `import
-        /// star_knob` works. `list_models` leaves them out.
-        #[serde(default)]
-        import_paths: Option<Vec<String>>,
+    /// Close a folder. This removes it from the window, and not from the computer. Files in the
+    /// editor stay open.
+    CloseFolder {
+        /// The full path of the folder, as `get_status` shows it.
+        folder: PathBuf,
     },
-    /// Look for the models of the open folder. Returns the title and the path of each.
+    /// Look for the models in the open folders. Returns the title and the path of each.
     /// In a folder `star_knob` with a `star_knob.py`, only that one is a model. The files beside it are
     /// helpers, which `open_model` can open.
     #[schemars(extend("reads" = true))]
@@ -70,7 +61,7 @@ pub enum Command {
     /// Open a model file in the editor and put it in front. Returns its number, for the other
     /// commands, and its text.
     OpenModel {
-        /// The path of the file. A path that is not complete starts in the open folder.
+        /// The path of the file. A path that is not complete starts in an open folder.
         path: PathBuf,
     },
     /// Put a file in front in the editor, for example to show the user a line.
@@ -105,12 +96,22 @@ pub enum Command {
         /// The number of the file.
         file: u64,
         /// Save it at this path instead. A new model needs this the first time. A path that is
-        /// not complete starts in the open folder.
+        /// not complete starts in the first open folder.
         #[serde(default)]
         path: Option<PathBuf>,
         /// Save it anyway, and lose what is there now. Ask the user first.
         #[serde(default)]
         overwrite: bool,
+    },
+    /// Choose the folders where a model finds the models that it imports, such as a catalog. This
+    /// writes `proj.yml` beside the model. Files beside the model are always found, and so are the
+    /// others in the same open folder. A model that is imported uses its own `proj.yml`.
+    SetImportPaths {
+        /// The number of the file. It must have a path.
+        file: u64,
+        /// The whole new list. `read_model` shows the old one as `import_paths`. A path that is not
+        /// complete starts at the model. When a name is in more folders, the first one wins.
+        folders: Vec<String>,
     },
     /// Close a file in the editor. A run of this file stops. It is refused when the text is not
     /// saved.

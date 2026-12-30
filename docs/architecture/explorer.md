@@ -23,5 +23,9 @@ proven_by: [src/explorer.rs, tests/all/window.rs]
 - **A folder with only one model** is not shown, because its title already says enough.
 - Folders of Git, Python and build tools are skipped.
 
+At most 5 folders can be open, each with its own place in the tree. When two have the same name, such
+as `models`, the folder above it is shown too. A folder that is not there stays in the list, because it
+can be on another computer that is off.
+
 The search field looks at the title and the path. The list is made again after saving, and
 when the user comes back to the window.

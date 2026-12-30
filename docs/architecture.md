@@ -59,7 +59,7 @@ These decide when there is a choice. Each has a page that explains it.
 | `window` | draws the session, and asks the user | changes a file or starts a run itself |
 | `session` | does the commands; holds what is open and what is busy | knows about a screen or MCP |
 | `document` | the open files, and what is not saved yet | throws away text by itself |
-| `project` | reads and writes the folders in `proj.yml` | looks for models |
+| `project` | reads and writes `proj.yml` beside a model | looks for models |
 | `explorer` | finds the models in a folder | runs a file to look inside |
 | `model` | runs a model, in a second process with Python | looks inside a command of CBF |
 | `cad` | talks to the open SolidCraft or MitCAD | changes another design |
@@ -71,7 +71,7 @@ An assistant sees each of these as a tool. `src/api/mod.rs` describes them.
 | To | Commands |
 | --- | --- |
 | look | `get_status`, `list_models`, `read_model`, `read_result`, `read_commands`, `read_guide` |
-| work on a model | `open_folder`, `set_project`, `new_model`, `open_model`, `show_model`, `write_model`, `save_model`, `close_model` |
+| work on a model | `open_folder`, `close_folder`, `new_model`, `open_model`, `show_model`, `write_model`, `set_import_paths`, `save_model`, `close_model` |
 | build | `choose_program`, `run_model`, `stop_run` |
 
 ## A run, step by step
@@ -92,7 +92,7 @@ An assistant sees each of these as a tool. `src/api/mod.rs` describes them.
 | [The window](architecture/window.md) | who draws and who decides |
 | [Never lose work](architecture/files.md) | files that are not saved, or changed elsewhere |
 | [Finding models](architecture/explorer.md) | what counts as a model, and its title |
-| [Projects](architecture/project.md) | which folders have your models, and where a model can import from |
+| [Projects](architecture/project.md) | where a model finds the models that it uses |
 | [A process for every run](architecture/process.md) | why a model runs in a second process |
 | [Python inside the program](architecture/python.md) | why nothing else has to be installed |
 | [Stop always works](architecture/stop.md) | how a run ends when the user wants that |

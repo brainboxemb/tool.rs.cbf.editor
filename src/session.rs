@@ -12,7 +12,7 @@ use crate::cad::Program;
 use crate::document::{Document, Documents, Result as Outcome};
 use crate::explorer::Folder;
 use crate::model::{Exchange, Job, Run};
-use crate::project::{self, Project};
+use crate::project::Project;
 use serde_json::{Value, json};
 use std::fmt;
 use std::path::{Path, PathBuf};
@@ -26,6 +26,9 @@ const GUIDE: &str = include_str!("../vendor/cbf/docs/guide/modeling.md");
 /// How long a sender waits for a run. Many MCP clients give up after a minute.
 const PATIENCE: Duration = Duration::from_secs(45);
 const PAUSE: Duration = Duration::from_millis(50);
+
+/// The most folders in the explorer. We look through all of them again and again.
+pub const MOST_FOLDERS: usize = 5;
 
 const NO_FOLDER: &str = "No folder is open. Use open_folder first.";
 
@@ -75,19 +78,16 @@ struct Busy {
     program: Program,
 }
 
+/// The models in each open folder, or nothing when the folder is not there.
+type Models = Vec<(PathBuf, Option<Folder>)>;
+
 /// What is open and what is busy.
 pub struct Session {
     documents: Documents,
-    folder: Option<PathBuf>,
-    /// The lists of folders in the project file, or what is usual without that file.
-    project: Project,
-    /// What is wrong in the project file. No model runs then, because it could get a wrong import.
-    project_problem: Option<String>,
-    models: Folder,
-    /// The folders of the project that are not there.
-    missing: Vec<String>,
+    folders: Vec<PathBuf>,
+    models: Models,
     /// The models that another thread is looking for. A folder can be large or far away.
-    scan: Option<Receiver<(Folder, Vec<String>)>>,
+    scan: Option<Receiver<Models>>,
     /// The CAD program for the next run.
     program: Program,
     run: Option<Busy>,
@@ -101,11 +101,8 @@ impl Session {
     pub fn new(start: Start, wake: Wake) -> Self {
         Self {
             documents: Documents::default(),
-            folder: None,
-            project: Project::default(),
-            project_problem: None,
-            models: Folder::default(),
-            missing: Vec::new(),
+            folders: Vec::new(),
+            models: Vec::new(),
             scan: None,
             program: Program::default(),
             run: None,
@@ -119,24 +116,20 @@ impl Session {
         &self.documents
     }
 
-    pub fn folder(&self) -> Option<&Path> {
-        self.folder.as_deref()
+    pub fn folders(&self) -> &[PathBuf] {
+        &self.folders
     }
 
-    pub fn project(&self) -> &Project {
-        &self.project
+    /// Open the folders of the last time. One can be away for a while, such as a folder on another
+    /// computer. It stays in the list, so that the user does not have to add it again.
+    pub fn remember_folders(&mut self, folders: Vec<PathBuf>) {
+        self.folders = folders;
+        self.folders.truncate(MOST_FOLDERS);
+        self.scan();
     }
 
-    pub fn project_problem(&self) -> Option<&str> {
-        self.project_problem.as_deref()
-    }
-
-    /// Return the folders of the project that were not there at the last look.
-    pub fn missing(&self) -> &[String] {
-        &self.missing
-    }
-
-    pub fn models(&self) -> &Folder {
+    /// Return the models of each open folder. A folder that is not there has nothing.
+    pub fn models(&self) -> &[(PathBuf, Option<Folder>)] {
         &self.models
     }
 
@@ -168,23 +161,38 @@ impl Session {
                     let folder = folder.display();
                     return Err(Refusal::Other(format!("There is no folder {folder}.")));
                 }
-                self.folder = Some(folder);
-                self.models = Folder::default();
-                self.missing.clear();
+                if !self.folders.contains(&folder) {
+                    if self.folders.len() == MOST_FOLDERS {
+                        let text = format!(
+                            "At most {MOST_FOLDERS} folders can be open. Close one first."
+                        );
+                        return Err(Refusal::Other(text));
+                    }
+                    self.folders.push(folder);
+                }
                 self.scan();
             }
-            Command::SetProject { model_folders, import_paths } => {
-                self.set_project(model_folders, import_paths)?;
+            Command::CloseFolder { folder } => {
+                if !self.folders.contains(&folder) {
+                    let folder = folder.display();
+                    return Err(Refusal::Other(format!("{folder} is not open.")));
+                }
+                self.folders.retain(|one| *one != folder);
+                self.models.retain(|(one, _)| *one != folder);
+                self.scan();
+            }
+            Command::SetImportPaths { file, folders } => {
+                self.set_import_paths(file, folders)?;
             }
             Command::ListModels { .. } => {
-                if self.folder.is_none() {
+                if self.folders.is_empty() {
                     return Err(Refusal::Other(NO_FOLDER.into()));
                 }
                 self.scan();
             }
             Command::NewModel {} => self.documents.add_new(),
             Command::OpenModel { path } => {
-                let path = self.place(path);
+                let path = self.find_path(path);
                 let name = path.display().to_string();
                 self.documents.open(path).map_err(|error| {
                     Refusal::Other(format!("Cannot open {name}: {error}."))
@@ -231,8 +239,8 @@ impl Session {
 
     /// Take over what the other threads have ready.
     pub fn collect(&mut self) {
-        if let Some(found) = self.scan.as_ref().and_then(|scan| scan.try_recv().ok()) {
-            (self.models, self.missing) = found;
+        if let Some(models) = self.scan.as_ref().and_then(|scan| scan.try_recv().ok()) {
+            self.models = models;
             self.scan = None;
         }
         let report = self.run.as_ref().and_then(|busy| busy.run.report());
@@ -259,63 +267,38 @@ impl Session {
         })
     }
 
-    /// Return the whole path. A path that is not complete starts in the open folder.
-    fn place(&self, path: PathBuf) -> PathBuf {
-        match &self.folder {
-            Some(folder) => folder.join(path),
-            None => path,
-        }
+    /// Return the whole path of a file to open. A path that is not complete starts in the first
+    /// folder that has the file.
+    fn find_path(&self, path: PathBuf) -> PathBuf {
+        let places = self.folders.iter().map(|folder| folder.join(&path));
+        places.into_iter().find(|place| place.is_file()).unwrap_or(path)
     }
 
-    /// Read the project file again. Git or another editor can change it at any moment.
-    fn read_project(&mut self) {
-        let project =
-            self.folder.as_deref().map_or_else(|| Ok(Project::default()), Project::read);
-        self.project_problem = project.as_ref().err().cloned();
-        self.project = project.unwrap_or_default();
-    }
-
-    fn set_project(
-        &mut self,
-        model_folders: Option<Vec<String>>,
-        import_paths: Option<Vec<String>>,
-    ) -> Result<(), Refusal> {
-        let Some(folder) = self.folder.clone() else {
-            return Err(Refusal::Other(NO_FOLDER.into()));
-        };
-        self.read_project();
-        if let Some(problem) = &self.project_problem {
-            return Err(Refusal::Other(problem.clone()));
+    /// Write `proj.yml` beside a model. CBF reads that file in every run.
+    fn set_import_paths(&mut self, file: u64, folders: Vec<String>) -> Result<(), Refusal> {
+        let path = self.document(file)?.path.clone().ok_or(Refusal::NoPlace(file))?;
+        let folder = path.parent().unwrap_or(Path::new(""));
+        let old = Project::read(folder).map_err(Refusal::Other)?;
+        let import_paths = Project::choose(folder, &old.import_paths, folders);
+        let new = Project { import_paths: import_paths.map_err(Refusal::Other)? };
+        if new != old {
+            new.write(folder).map_err(Refusal::Other)?;
         }
-        let mut project = self.project.clone();
-        for (list, new) in [
-            (&mut project.model_folders, model_folders),
-            (&mut project.import_paths, import_paths),
-        ] {
-            if let Some(new) = new {
-                *list = Project::choose(&folder, list, new).map_err(Refusal::Other)?;
-            }
-        }
-        if project != self.project {
-            project.write(&folder).map_err(Refusal::Other)?;
-        }
-        self.scan();
         Ok(())
     }
 
-    /// Look for the models of the project, in another thread.
+    /// Look for the models in the open folders, in another thread.
     fn scan(&mut self) {
-        self.read_project();
-        let Some(folder) = self.folder.clone() else {
-            return;
-        };
-        let project = self.project.clone();
+        let folders = self.folders.clone();
         let (sender, receiver) = channel();
         let wake = Arc::clone(&self.wake);
         thread::spawn(move || {
-            // Nobody listens any more when the user chose another folder.
-            let _ = sender
-                .send((find(&folder, &project.model_folders), project.missing(&folder)));
+            let find = |folder: PathBuf| {
+                let found = folder.is_dir().then(|| Folder::scan(&folder));
+                (folder, found)
+            };
+            // Nobody listens any more when the user opened or closed a folder.
+            let _ = sender.send(folders.into_iter().map(find).collect());
             wake();
         });
         self.scan = Some(receiver);
@@ -327,7 +310,8 @@ impl Session {
         path: Option<PathBuf>,
         overwrite: bool,
     ) -> Result<(), Refusal> {
-        let path = path.map(|path| self.place(path));
+        let first = self.folders.first().cloned().unwrap_or_default();
+        let path = path.map(|path| first.join(path));
         let document = self.document(file)?;
         let own = document.path.clone();
         let path = path.or_else(|| own.clone()).ok_or(Refusal::NoPlace(file))?;
@@ -356,22 +340,25 @@ impl Session {
         if self.run.is_some() {
             return Err(Refusal::Busy);
         }
-        self.read_project();
-        if let Some(problem) = &self.project_problem {
-            return Err(Refusal::Other(problem.clone()));
-        }
         let program = self.program;
-        let folder = self.folder.as_deref();
-        let model_path = folder.map(|folder| self.project.model_path(folder));
         self.document(file)?.refresh();
+        // Models in one folder find each other. For another folder there is `proj.yml`, or the
+        // result would depend on which folders are open.
+        let model_path: Vec<_> = match self.document(file)?.path.clone() {
+            Some(path) => {
+                self.folders.iter().filter(|one| path.starts_with(one)).cloned().collect()
+            }
+            None => self.folders.first().cloned().into_iter().collect(),
+        };
         let unsaved = self.documents.unsaved();
         let document = self.document(file)?;
         let text = document.text.clone();
+        let path = document.path.clone().unwrap_or_else(|| document.name().into());
         let job = Job {
             program,
-            path: document.path.clone().unwrap_or_else(|| document.name().into()),
+            path,
             text: text.clone(),
-            model_path: model_path.unwrap_or_default(),
+            model_path,
             unsaved,
             previous: document.built.clone(),
         };
@@ -391,13 +378,9 @@ impl Session {
             | Command::CloseModel { .. }
             | Command::StopRun {} => self.status(),
             Command::ReadGuide {} => GUIDE.into(),
-            Command::SetProject { .. } => {
-                if self.is_scanning() {
-                    return None;
-                }
-                self.status()
-            }
-            Command::OpenFolder { .. } | Command::ListModels { .. } => {
+            Command::OpenFolder { .. }
+            | Command::CloseFolder { .. }
+            | Command::ListModels { .. } => {
                 if self.is_scanning() {
                     return None;
                 }
@@ -406,8 +389,12 @@ impl Session {
                     _ => None,
                 };
                 let mut models = Vec::new();
-                list(&self.models.filter(search.unwrap_or_default()), &mut models);
-                json!({"folder": self.folder, "models": models})
+                for folder in self.models.iter().filter_map(|(_, found)| found.as_ref()) {
+                    list(&folder.filter(search.unwrap_or_default()), &mut models);
+                }
+                let missing = self.models.iter().filter(|(_, found)| found.is_none());
+                let missing: Vec<_> = missing.map(|(folder, _)| folder).collect();
+                json!({"folders": self.folders, "not_found": missing, "models": models})
             }
             Command::NewModel {} | Command::OpenModel { .. } => {
                 self.documents.active().map(describe_with_text)?
@@ -417,6 +404,7 @@ impl Session {
             }
             Command::ShowModel { file, .. }
             | Command::WriteModel { file, .. }
+            | Command::SetImportPaths { file, .. }
             | Command::SaveModel { file, .. } => find(file).map_or_else(closed, describe),
             Command::RunModel { file } | Command::ReadResult { file } => {
                 if self.busy().is_some_and(|(busy, _)| busy == *file) {
@@ -455,33 +443,13 @@ impl Session {
         let front = self.documents.active().map(|document| document.id);
         json!({
             "cbf_version": crate::CBF_VERSION,
-            "folder": self.folder,
-            "project": {
-                "model_folders": self.project.model_folders,
-                "import_paths": self.project.import_paths,
-                "not_found": self.missing,
-                "problem": self.project_problem,
-            },
+            "folders": self.folders,
             "program": self.program.backend(),
             "files": self.documents.all.iter().map(describe).collect::<Vec<_>>(),
             "in_front": front,
             "busy": self.busy().map(|(file, _)| file),
         })
     }
-}
-
-/// Look for the models in the folders of the project. With more than one, each has its own place
-/// in the tree, under the name that it has in the project.
-fn find(folder: &Path, entries: &[String]) -> Folder {
-    let scan = |entry: &String| {
-        let found = Folder::scan(&project::full(folder, entry));
-        Folder { name: entry.clone(), ..found }
-    };
-    if let [entry] = entries {
-        return scan(entry);
-    }
-    let folders = entries.iter().map(scan).filter(|folder| !folder.is_empty());
-    Folder { folders: folders.collect(), ..Folder::default() }
 }
 
 /// The user can close a file while an assistant waits for it.
@@ -496,6 +464,8 @@ fn list(folder: &Folder, models: &mut Vec<Value>) {
 }
 
 fn describe(document: &Document) -> Value {
+    let folder = document.path.as_deref().and_then(Path::parent);
+    let project = folder.map_or_else(|| Ok(Project::default()), Project::read);
     json!({
         "file": document.id,
         "name": document.title(),
@@ -503,6 +473,8 @@ fn describe(document: &Document) -> Value {
         "version": document.version(),
         "saved": document.path.is_some() && !document.is_changed(),
         "changed_by_another_program": document.changed_elsewhere(),
+        "import_paths": project.as_ref().map(|project| &project.import_paths).ok(),
+        "problem_in_proj_yml": project.as_ref().err(),
     })
 }
 

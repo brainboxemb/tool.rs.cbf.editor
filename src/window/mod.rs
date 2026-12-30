@@ -10,24 +10,26 @@ mod colors;
 mod commands;
 mod editor;
 mod explorer;
-mod project;
+mod imports;
 mod question;
 mod result;
 mod settings;
 
 use crate::api::{Command, port};
 use crate::cad::Program;
-use crate::session::{Refusal, Session, Shared, Start};
+use crate::project::Project;
+use crate::session::{MOST_FOLDERS, Refusal, Session, Shared, Start};
 use colors::Colors;
 use eframe::egui::{self, Key, KeyboardShortcut, Modifiers};
 use egui_phosphor::regular as icons;
-use project::List;
 use question::Question;
 use settings::{Find, Settings};
 use std::path::PathBuf;
 use std::sync::Arc;
 
 /// The names of what we remember for the next time.
+const FOLDERS: &str = "folders";
+/// Until version 0.9 there was only one.
 const FOLDER: &str = "folder";
 const PROGRAM: &str = "program";
 const LINE_NUMBERS: &str = "line_numbers";
@@ -45,11 +47,9 @@ pub enum Action {
     Do(Command),
     /// These first ask for a folder or a file, and then send a command.
     ChooseFolder,
-    AddFolder(List),
+    AddImport(u64),
     ChooseFile,
     SaveAs(u64),
-    /// Show the folders of the project, or hide them.
-    ToggleProject,
     /// Close the window and throw away all changes.
     Quit,
 }
@@ -62,13 +62,13 @@ pub struct Window {
     line_numbers: bool,
     result_view: result::View,
     settings: Settings,
-    shows_project: bool,
+    imports: imports::View,
     had_focus: bool,
     may_quit: bool,
 }
 
 impl Window {
-    /// Make the window, with the folder of the last time.
+    /// Make the window, with the folders of the last time.
     pub fn new(context: &eframe::CreationContext<'_>, start: Start) -> Self {
         let stored = |name| context.storage.and_then(|storage| storage.get_string(name));
         let mut fonts = egui::FontDefinitions::default();
@@ -87,7 +87,7 @@ impl Window {
                 stored(ASSISTANTS).as_deref() == Some("true"),
                 stored(PORT).and_then(|port| port.parse().ok()).unwrap_or(port::USUAL),
             ),
-            shows_project: false,
+            imports: imports::View::default(),
             had_focus: true,
             may_quit: false,
         };
@@ -95,14 +95,13 @@ impl Window {
         {
             window.send(Command::ChooseProgram { program });
         }
-        if let Some(folder) = stored(FOLDER).map(PathBuf::from).filter(|path| path.is_dir())
-        {
-            window.show_folder(folder);
-        }
+        let folders = stored(FOLDERS).and_then(|text| serde_json::from_str(&text).ok());
+        let one = || stored(FOLDER).map(PathBuf::from).into_iter().collect();
+        window.session.lock().remember_folders(folders.unwrap_or_else(one));
         window
     }
 
-    /// Show the models of this folder.
+    /// Show the models of this folder too.
     pub fn show_folder(&mut self, folder: PathBuf) {
         self.send(Command::OpenFolder { folder });
     }
@@ -151,14 +150,27 @@ impl Window {
                     self.show_folder(folder);
                 }
             }
-            Action::AddFolder(list) => {
+            Action::AddImport(file) => {
+                let own = {
+                    let session = self.session.lock();
+                    let all = &session.documents().all;
+                    let document = all.iter().find(|one| one.id == file);
+                    document.and_then(|one| Some(one.path.as_ref()?.parent()?.to_owned()))
+                };
+                let Some(own) = own else {
+                    return;
+                };
                 if let Some(folder) = self.dialog().pick_folder() {
-                    let mut folders = list.of(&self.session.lock()).to_vec();
-                    folders.push(folder.to_string_lossy().into_owned());
-                    self.send(list.set(folders));
+                    match Project::read(&own) {
+                        Ok(project) => {
+                            let mut folders = project.import_paths;
+                            folders.push(folder.to_string_lossy().into_owned());
+                            self.send(Command::SetImportPaths { file, folders });
+                        }
+                        Err(problem) => self.question = Some(Question::message(problem)),
+                    }
                 }
             }
-            Action::ToggleProject => self.shows_project = !self.shows_project,
             Action::ChooseFile => {
                 if let Some(path) = self.dialog().add_filter("Python", &["py"]).pick_file()
                 {
@@ -191,7 +203,7 @@ impl Window {
 
     fn dialog(&self) -> rfd::FileDialog {
         let dialog = rfd::FileDialog::new();
-        match self.session.lock().folder() {
+        match self.session.lock().folders().first() {
             Some(folder) => dialog.set_directory(folder),
             None => dialog,
         }
@@ -252,9 +264,9 @@ impl Window {
             ui.horizontal(|ui| {
                 button(
                     ui,
-                    (icons::FOLDER_OPEN, amber, "Open folder…"),
+                    (icons::FOLDER_PLUS, amber, "Add folder…"),
                     None,
-                    true,
+                    session.folders().len() < MOST_FOLDERS,
                     Action::ChooseFolder,
                 );
                 ui.separator();
@@ -280,6 +292,13 @@ impl Window {
                     has_file,
                     Action::SaveAs(file),
                 );
+                if ui
+                    .add_enabled(has_file, egui::Button::new("Imports…"))
+                    .on_hover_text("Where this model finds the models that it imports")
+                    .clicked()
+                {
+                    self.imports.toggle();
+                }
                 ui.separator();
                 let is_busy = session.busy().is_some();
                 ui.label("Build in");
@@ -352,10 +371,8 @@ impl eframe::App for Window {
         actions.extend(self.toolbar(ui, &session));
         let documents = session.documents();
         let explorer = explorer::Explorer {
-            folder: session.folder(),
+            folders: session.folders(),
             models: session.models(),
-            missing: session.missing(),
-            problem: session.project_problem(),
             is_scanning: session.is_scanning(),
             active: documents.active().and_then(|document| document.path.clone()),
         };
@@ -368,9 +385,8 @@ impl eframe::App for Window {
         let view = editor::View { line_numbers: self.line_numbers, go_to: line };
         actions.extend(editor::show(ui, documents, &view));
         self.settings.show(&context, &shared);
-        if self.shows_project {
-            let shows = &mut self.shows_project;
-            actions.extend(project::show(&context, &session, shows));
+        if let Some(document) = documents.active() {
+            actions.extend(self.imports.show(&context, document));
         }
         if let Some(question) = &self.question
             && let Some(answer) = question.show(&context)
@@ -391,8 +407,8 @@ impl eframe::App for Window {
         storage.set_string(PORT, self.settings.number.to_string());
         let session = self.session.lock();
         storage.set_string(PROGRAM, session.program().backend().into());
-        if let Some(folder) = session.folder() {
-            storage.set_string(FOLDER, folder.to_string_lossy().into_owned());
-        }
+        let folders = session.folders().iter().map(|folder| folder.to_string_lossy());
+        let folders = serde_json::json!(folders.collect::<Vec<_>>());
+        storage.set_string(FOLDERS, folders.to_string());
     }
 }
