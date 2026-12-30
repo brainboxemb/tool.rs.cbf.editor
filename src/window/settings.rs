@@ -203,7 +203,7 @@ impl Settings {
 fn about(ui: &mut egui::Ui) {
     ui.strong("About");
     ui.label(concat!("CBF Editor ", env!("CARGO_PKG_VERSION")));
-    ui.label(format!("CBF of {}", crate::CBF_VERSION));
+    ui.label(format!("CBF {}", crate::CBF_VERSION));
 }
 
 fn others(ui: &mut egui::Ui) {

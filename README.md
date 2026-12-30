@@ -86,7 +86,8 @@ CBF_EDITOR_CAD=solidcraft,mitcad cargo test open_program
 - [Fast builds](docs/architecture/build.md): read this before you change a dependency or a workflow.
 - The title of the window shows the version. Raise it in `Cargo.toml` with every change that
   people can notice.
-- To use a newer CBF, check out that version in `vendor/cbf` and commit the submodule.
+- To use a newer CBF, check out that version in `vendor/cbf` and commit the submodule. Run
+  `git -C vendor/cbf fetch --tags` too: the program shows the version that Git counts from them.
 - Do not run `cargo update` without care. RustPython only works with the exact versions of
   the `rustpython-ruff` packages in `Cargo.lock`.
 

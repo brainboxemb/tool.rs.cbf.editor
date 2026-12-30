@@ -13,7 +13,7 @@ pub mod model;
 pub mod session;
 pub mod window;
 
-/// The CBF inside this program: the day and the number of its commit.
+/// The CBF inside this program: its version and commit, as `build.rs` tells.
 pub const CBF_VERSION: &str = env!("CBF_VERSION");
 
 /// Start a program without a black window next to ours.
