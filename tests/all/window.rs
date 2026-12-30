@@ -221,7 +221,7 @@ fn the_user_and_an_assistant_share_the_window() {
     let mut screen = Screen::new();
     let session = screen.harness.state().session();
     let call = |command| session.call(command).unwrap();
-    let model = call(Command::OpenModel { path: screen.file("hook") });
+    let model = call(Command::OpenModel { path: screen.file("hook"), line: None });
     screen.harness.run_steps(3);
     assert!(screen.shows("hook.py"));
     screen.type_text("# mine\n");
@@ -248,6 +248,45 @@ fn the_user_and_an_assistant_share_the_window() {
     screen.harness.run_steps(3);
     let typed = screen.harness.get_by_role(Role::MultilineTextInput).value().unwrap();
     assert!(typed.contains("# mine") && !typed.contains("# yours"), "{typed}");
+}
+
+/// The folders of a model are in a file beside it, which opens as every other text. A mistake in it
+/// must lead to its line, because the model itself is right.
+#[test]
+fn the_project_of_a_model_is_a_text() {
+    let mut screen = Screen::new();
+    screen.click("Wall hook");
+    assert!(!screen.shows("hook/proj.yml"));
+    screen.click("proj.yml");
+    assert!(screen.shows("hook/proj.yml") && screen.shows("Run the model to try them"));
+    let file = screen.folder.path().join("hook/proj.yml");
+    assert!(fs::read_to_string(&file).unwrap().contains("import_paths:"));
+
+    fs::write(&file, "# mine\nimport_path: [x]\n").unwrap();
+    fs::write(screen.file("hook"), "import nothing\nmodel = nothing.model\n").unwrap();
+    screen.click("Wall hook");
+    screen.click("Run");
+    screen.wait_for("only import_paths can be here");
+    assert!(!screen.shows("Run the model to try them"));
+    screen.harness.get_by_label("proj.yml, line 2").click();
+    screen.harness.run_steps(3);
+    assert!(screen.shows("Run the model to try them"));
+}
+
+/// Each open folder has its own place, so that a model of the workspace and one of the catalog are
+/// not mixed up. Removing one from the list must not touch the files in it.
+#[test]
+fn a_folder_can_be_added_and_removed() {
+    let mut screen = Screen::new();
+    let more = tempfile::tempdir().unwrap();
+    fs::write(more.path().join("clamp.py"), HOOK.replace("Wall hook", "Clamp")).unwrap();
+    screen.harness.state_mut().show_folder(more.path().into());
+    screen.wait_for("Clamp");
+    assert!(screen.shows("Wall hook"));
+    screen.harness.get_all_by_label(icons::FOLDER_MINUS).last().unwrap().click();
+    screen.harness.run_steps(3);
+    assert!(screen.shows("Wall hook") && !screen.shows("Clamp"));
+    assert!(more.path().join("clamp.py").exists());
 }
 
 /// Nobody gets in, and no settings of another program change, before the user asks for it.

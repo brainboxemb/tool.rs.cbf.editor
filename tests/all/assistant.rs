@@ -136,6 +136,75 @@ fn an_assistant_makes_a_part() {
     assert_eq!(fs::read_to_string(open.models.path().join("hook.py")).unwrap(), text);
 }
 
+/// A model in the workspace imports one of the catalog, which is another folder. The new file has the
+/// open catalog as an example, so removing one character is enough. The text in the editor counts,
+/// or a run needs a save first.
+#[test]
+fn a_model_imports_from_another_folder() {
+    let open = Open::new();
+    // YAML reads a part of this name as a comment, when nobody takes care of that.
+    let place = tempfile::tempdir().unwrap();
+    let catalog = place.path().join("it's my #1 catalog");
+    fs::create_dir_all(catalog.join("knob")).unwrap();
+    fs::write(catalog.join("knob/knob.py"), BOX).unwrap();
+    let file = open.write("import knob\nmodel = knob.model\n");
+    let project = || open.call("open_project", json!({"file": file}));
+    let refused = project().unwrap_err();
+    assert!(refused.contains("no file yet"), "{refused}");
+    let saved = open.call("save_model", json!({"file": file, "path": "plate.py"})).unwrap();
+    assert_eq!(saved["project"], Value::Null);
+    // An open catalog is only to look at. A model must not depend on what is open.
+    open.call("open_folder", json!({"folder": catalog})).unwrap();
+    let problem = || {
+        let result = open.call("run_model", json!({"file": file})).unwrap();
+        result["problem"]["text"].as_str().unwrap_or_default().to_owned()
+    };
+    assert!(problem().contains("name its folder in proj.yml"), "{}", problem());
+
+    let new = project().unwrap();
+    assert!(problem().contains("name its folder in proj.yml"), "{}", problem());
+    let change = |old: &Value, text: &str| {
+        let params = json!({"file": old["file"], "text": text, "version": old["version"]});
+        open.call("write_model", params).unwrap()
+    };
+    let text = new["text"].as_str().unwrap();
+    let now = change(&new, &text.replace("  # - ", "  - "));
+    assert_eq!(problem(), "");
+    // The file is there already, so this only goes to it and keeps the text.
+    assert_eq!(project().unwrap()["version"], now["version"]);
+    let refused = open.call("run_model", json!({"file": new["file"]})).unwrap_err();
+    assert!(refused.contains("not a model"), "{refused}");
+    change(&now, "# mine\nimport_path: [x]\n");
+    assert!(problem().starts_with("proj.yml, line 2: only import_paths"), "{}", problem());
+}
+
+/// The user adds folders to the window. One that is away must be told, and not hide the others.
+#[test]
+fn several_folders_are_open() {
+    let open = Open::new();
+    let place = tempfile::tempdir().unwrap();
+    let folder = |number: usize| {
+        let folder = place.path().join(number.to_string());
+        fs::create_dir(&folder).unwrap();
+        fs::write(folder.join("knob.py"), BOX).unwrap();
+        folder
+    };
+    let add = |folder: &Path| open.call("open_folder", json!({"folder": folder}));
+    let more: Vec<_> = (0..5).map(folder).collect();
+    for folder in &more[..4] {
+        add(folder).unwrap();
+    }
+    let found = add(&more[0]).unwrap();
+    assert_eq!(found["folders"].as_array().unwrap().len(), 5);
+    assert_eq!(found["models"].as_array().unwrap().len(), 5);
+    assert!(add(&more[4]).unwrap_err().contains("At most 5"));
+    fs::remove_dir_all(&more[1]).unwrap();
+    let found = open.call("close_folder", json!({"folder": more[0]})).unwrap();
+    assert_eq!(found["not_found"], json!([more[1]]));
+    assert_eq!(found["models"].as_array().unwrap().len(), 3);
+    assert!(open.call("close_folder", json!({"folder": more[0]})).is_err());
+}
+
 /// The user and an assistant work in the same text. When the user has typed in the meantime,
 /// the text of the assistant must not wipe that out.
 #[test]

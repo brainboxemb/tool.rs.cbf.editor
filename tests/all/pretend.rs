@@ -58,7 +58,7 @@ impl Cad for Pretend {
                 json!({"name": "x", "path": null, "dirty": false, "redo": 0, "units": "mm"})
             }
             "inspect.measure" => json!({"bodies": [{
-                "name": "Body1", "closed": true, "volume_mm3": 24000.0,
+                "name": "Body1", "closed": true, "material": "Default", "volume_mm3": 24000.0,
                 "bbox": {"min": [-10.0, -15.0, -20.0], "max": [10.0, 15.0, 20.0]},
             }]}),
             _ => json!({"feature": 1, "created_bodies": ["Body1"], "removed_bodies": []}),

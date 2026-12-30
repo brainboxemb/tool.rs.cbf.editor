@@ -8,6 +8,7 @@ use crate::api::Command;
 use crate::cad::Program;
 use crate::document::Document;
 use crate::model::{Problem, Report, Solid};
+use crate::project;
 use eframe::egui::{self, RichText};
 
 /// What the user wants to see of a run.
@@ -59,6 +60,12 @@ pub fn show(
 }
 
 fn contents(ui: &mut egui::Ui, document: &Document) -> Option<Action> {
+    if document.is_project() {
+        ui.weak(
+            "The model beside this file uses these folders. Run the model to try them.",
+        );
+        return None;
+    }
     let Some(result) = &document.result else {
         ui.weak("Run the model to see it in the CAD program.");
         return None;
@@ -70,7 +77,7 @@ fn contents(ui: &mut egui::Ui, document: &Document) -> Option<Action> {
     let mut action = None;
     if let Some(problem) = &report.problem {
         let color = ui.visuals().error_fg_color;
-        action = action.or(show_problem(ui, document.id, problem, color));
+        action = action.or(show_problem(ui, document, problem, color));
         if report.has_design {
             ui.weak(format!("The new design in {program} is not complete."));
         }
@@ -79,7 +86,7 @@ fn contents(ui: &mut egui::Ui, document: &Document) -> Option<Action> {
     }
     for warning in &report.warnings {
         let color = ui.visuals().warn_fg_color;
-        action = action.or(show_problem(ui, document.id, warning, color));
+        action = action.or(show_problem(ui, document, warning, color));
     }
     if !report.output.is_empty() {
         ui.add_space(4.0);
@@ -91,16 +98,31 @@ fn contents(ui: &mut egui::Ui, document: &Document) -> Option<Action> {
 
 fn show_problem(
     ui: &mut egui::Ui,
-    file: u64,
+    document: &Document,
     problem: &Problem,
     color: egui::Color32,
 ) -> Option<Action> {
     let mut action = None;
     ui.horizontal_wrapped(|ui| {
+        // The mistake is in the other file, and not in the import that needed it.
+        if let Some((line, text)) = problem.in_project()
+            && let Some(path) = &document.path
+        {
+            if ui.link(format!("{}, line {line}", project::FILE)).clicked() {
+                let path = path.with_file_name(project::FILE);
+                let line = Some(line);
+                action = Some(Action::Do(Command::OpenModel { path, line }));
+            }
+            ui.label(RichText::new(text).color(color));
+            return;
+        }
         if let Some(line) = problem.line
             && ui.link(format!("Line {line}")).clicked()
         {
-            action = Some(Action::Do(Command::ShowModel { file, line: Some(line) }));
+            action = Some(Action::Do(Command::ShowModel {
+                file: document.id,
+                line: Some(line),
+            }));
         }
         ui.label(RichText::new(&problem.text).color(color));
     });

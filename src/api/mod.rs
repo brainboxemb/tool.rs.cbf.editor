@@ -28,7 +28,7 @@ use std::path::PathBuf;
     deny_unknown_fields
 )]
 pub enum Command {
-    /// Show the version of CBF and what is open: the folder, the files with their numbers, the chosen CAD program, and
+    /// Show the version of CBF and what is open: the folders, the files with their numbers, the chosen CAD program, and
     /// the file that is being built. Start here.
     #[schemars(extend("reads" = true))]
     GetStatus {},
@@ -36,13 +36,20 @@ pub enum Command {
     /// write a model.
     #[schemars(extend("reads" = true))]
     ReadGuide {},
-    /// Open a folder with models. It takes the place of the folder that is open now. Files in the
-    /// editor stay open.
+    /// Open a folder with models, beside the folders that are open already. At most 5 can be open.
     OpenFolder {
         /// The full path of the folder.
         folder: PathBuf,
     },
-    /// Look for the models in the open folder. Returns the title and the path of each.
+    /// Close a folder. This removes it from the window, and not from the computer. Files in the
+    /// editor stay open.
+    CloseFolder {
+        /// The full path of the folder, as `get_status` shows it.
+        folder: PathBuf,
+    },
+    /// Look for the models in the open folders. Returns the title and the path of each.
+    /// In a folder `star_knob` with a `star_knob.py`, only that one is a model. The files beside it are
+    /// helpers, which `open_model` can open.
     #[schemars(extend("reads" = true))]
     ListModels {
         /// Only return models with this text in the title or the path.
@@ -54,8 +61,11 @@ pub enum Command {
     /// Open a model file in the editor and put it in front. Returns its number, for the other
     /// commands, and its text.
     OpenModel {
-        /// The path of the file. A path that is not complete starts in the open folder.
+        /// The path of the file. A path that is not complete starts in an open folder.
         path: PathBuf,
+        /// The line to go to. The first line is 1.
+        #[serde(default)]
+        line: Option<usize>,
     },
     /// Put a file in front in the editor, for example to show the user a line.
     ShowModel {
@@ -89,12 +99,20 @@ pub enum Command {
         /// The number of the file.
         file: u64,
         /// Save it at this path instead. A new model needs this the first time. A path that is
-        /// not complete starts in the open folder.
+        /// not complete starts in the first open folder.
         #[serde(default)]
         path: Option<PathBuf>,
         /// Save it anyway, and lose what is there now. Ask the user first.
         #[serde(default)]
         overwrite: bool,
+    },
+    /// Open `proj.yml` beside a model, and make it when it is not there. It is a text, with the folders
+    /// where this model finds the models that it imports, such as a catalog. Change it with
+    /// `write_model` and `save_model`. A new one explains itself. Files beside the model, and others in
+    /// the same open folder, are found without it.
+    OpenProject {
+        /// The number of the model. It must have a path.
+        file: u64,
     },
     /// Close a file in the editor. A run of this file stops. It is refused when the text is not
     /// saved.
