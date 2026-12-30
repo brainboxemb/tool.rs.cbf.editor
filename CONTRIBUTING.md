@@ -51,5 +51,5 @@ goes inside. The run ends with a link to the pull request. On your own computer,
 **Try it before you merge.** The *Windows* check of the pull request has the program, as
 `cbf-editor-windows`. Run a model in SolidCraft and in MitCAD, because GitHub cannot test that.
 
-**After the merge** GitHub builds `cbf-editor.exe` and puts it on the [releases page](../../releases), a few
-minutes later. [Why it works like this, and what to do when it fails](docs/architecture/release.md).
+**After the merge** GitHub builds the program and puts `cbf-editor-windows.zip` on the
+[releases page](../../releases), a few minutes later. [Why it works like this, and what to do when it fails](docs/architecture/release.md).
