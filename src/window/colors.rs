@@ -34,7 +34,7 @@ pub struct Colors {
     pub red: Color32,
     pub amber: Color32,
     purple: Color32,
-    teal: Color32,
+    pub teal: Color32,
 }
 
 const DARK: Colors = Colors {

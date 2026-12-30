@@ -114,6 +114,14 @@ pub enum Command {
         /// The number of the model. It must have a path.
         file: u64,
     },
+    /// List the files that a model uses: the model, what it imports, and what those import, each with its
+    /// path and its `proj.yml`. This reads the text in the editor and does not run it. An import that
+    /// finds no file says why.
+    #[schemars(extend("reads" = true))]
+    ListFiles {
+        /// The number of the model. It must have a path.
+        file: u64,
+    },
     /// Close a file in the editor. A run of this file stops. It is refused when the text is not
     /// saved.
     #[schemars(extend("careful" = true))]

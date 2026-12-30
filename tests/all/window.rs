@@ -35,10 +35,11 @@ impl Screen {
         let harness =
             Harness::builder().with_size([1000.0, 700.0]).build_eframe(move |context| {
                 let cad = Pretend::default();
+                let worker = env!("CARGO_BIN_EXE_cbf-editor").into();
                 let start = Box::new(move |job, ready: Box<dyn FnOnce() + Send>| {
                     cad.start(job, ready)
                 });
-                let mut window = Window::new(context, start);
+                let mut window = Window::new(context, worker, start);
                 window.show_folder(path);
                 window
             });
@@ -76,6 +77,11 @@ impl Screen {
         editor.focus();
         editor.type_text(text);
         self.harness.run_steps(3);
+    }
+
+    /// Return the text in the editor.
+    fn text(&self) -> String {
+        self.harness.get_by_role(Role::MultilineTextInput).value().unwrap_or_default()
     }
 
     fn file(&self, name: &str) -> PathBuf {
@@ -314,4 +320,59 @@ fn assistants_come_in_only_when_the_user_wants() {
     screen.harness.run_steps(3);
     assert!(screen.shows("Not listening"));
     assert_eq!(files(&control), 0);
+}
+
+/// Someone who opens a model wants to see which files belong to it, before a run and also when
+/// something in it is wrong. The tree must stay while they look into those files.
+#[test]
+fn the_files_of_a_model_are_there_without_a_run() {
+    let mut screen = Screen::new();
+    let shared = screen.folder.path().join("shared");
+    fs::create_dir(&shared).unwrap();
+    fs::write(shared.join("panel.py"), "import marks\n").unwrap();
+    fs::write(shared.join("marks.py"), "width = 3\n").unwrap();
+    let text = format!("{HOOK}import away\nimport panel\nraise SystemExit\n");
+    fs::write(screen.file("hook"), text).unwrap();
+    screen.click("Wall hook");
+    screen.wait_for("panel.py");
+    assert!(screen.shows("marks.py") && screen.shows("away") && screen.shows("shared"));
+
+    screen.click("marks.py");
+    assert!(screen.text().contains("width = 3") && screen.shows("panel.py"));
+    // What is wrong leads to its line.
+    screen.click("away");
+    assert!(screen.text().contains("import away"));
+    // Another model in the explorer has its own files.
+    screen.click("Star knob");
+    screen.wait_for("knob.py");
+    assert!(!screen.shows("panel.py"));
+}
+
+/// An import that somebody types must be in the tree before it is saved. And two files that use each
+/// other must not fill the screen without end.
+#[test]
+fn the_files_follow_the_text_in_the_editor() {
+    let mut screen = Screen::new();
+    let ring = screen.folder.path().join("hook/ring.py");
+    fs::write(ring, "import hook\n").unwrap();
+    screen.click("Wall hook");
+    screen.type_text("import ring\n");
+    screen.wait_for("ring.py");
+}
+
+/// `proj.yml` belongs to its model, so it is behind it and takes no line of its own.
+#[test]
+fn the_project_is_a_button_behind_the_model() {
+    let mut screen = Screen::new();
+    fs::write(screen.file("hook").with_file_name("proj.yml"), "import_paths: []\n")
+        .unwrap();
+    screen.click(icons::ARROWS_CLOCKWISE);
+    screen.wait_for(icons::LIST_BULLETS);
+    let button = screen.harness.get_by_label(icons::LIST_BULLETS);
+    let model = screen.harness.get_by_label_contains("Wall hook");
+    assert!((button.rect().center().y - model.rect().center().y).abs() < 2.0);
+    button.click();
+    screen.harness.run_steps(3);
+    assert!(screen.shows("hook/proj.yml"));
+    screen.wait_for("hook.py");
 }
