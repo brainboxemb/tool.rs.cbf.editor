@@ -51,7 +51,7 @@ opened. You can also write it yourself:
 
 ```yaml
 # The explorer shows the models in these folders.
-models:
+model_folders:
   - models
 
 # A model can import from these folders too.
@@ -60,7 +60,7 @@ import_paths:
 ```
 
 Paths start at the file, and each list has at most 5 folders. When a name is in more folders, the
-first one wins: first `models`, then `import_paths`. [Why it works like this](docs/architecture/project.md).
+first one wins: first `model_folders`, then `import_paths`. [Why it works like this](docs/architecture/project.md).
 
 ## Let an AI assistant use it
 

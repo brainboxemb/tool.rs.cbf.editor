@@ -173,8 +173,8 @@ impl Session {
                 self.missing.clear();
                 self.scan();
             }
-            Command::SetProject { models, import_paths } => {
-                self.set_project(models, import_paths)?;
+            Command::SetProject { model_folders, import_paths } => {
+                self.set_project(model_folders, import_paths)?;
             }
             Command::ListModels { .. } => {
                 if self.folder.is_none() {
@@ -277,7 +277,7 @@ impl Session {
 
     fn set_project(
         &mut self,
-        models: Option<Vec<String>>,
+        model_folders: Option<Vec<String>>,
         import_paths: Option<Vec<String>>,
     ) -> Result<(), Refusal> {
         let Some(folder) = self.folder.clone() else {
@@ -288,9 +288,10 @@ impl Session {
             return Err(Refusal::Other(problem.clone()));
         }
         let mut project = self.project.clone();
-        for (list, new) in
-            [(&mut project.models, models), (&mut project.import_paths, import_paths)]
-        {
+        for (list, new) in [
+            (&mut project.model_folders, model_folders),
+            (&mut project.import_paths, import_paths),
+        ] {
             if let Some(new) = new {
                 *list = Project::choose(&folder, list, new).map_err(Refusal::Other)?;
             }
@@ -313,7 +314,8 @@ impl Session {
         let wake = Arc::clone(&self.wake);
         thread::spawn(move || {
             // Nobody listens any more when the user chose another folder.
-            let _ = sender.send((find(&folder, &project.models), project.missing(&folder)));
+            let _ = sender
+                .send((find(&folder, &project.model_folders), project.missing(&folder)));
             wake();
         });
         self.scan = Some(receiver);
@@ -455,7 +457,7 @@ impl Session {
             "cbf_version": crate::CBF_VERSION,
             "folder": self.folder,
             "project": {
-                "models": self.project.models,
+                "model_folders": self.project.model_folders,
                 "import_paths": self.project.import_paths,
                 "not_found": self.missing,
                 "problem": self.project_problem,

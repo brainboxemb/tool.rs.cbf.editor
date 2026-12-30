@@ -17,7 +17,7 @@ pub const FILE: &str = "proj.yml";
 /// The most folders in a list. Every run looks through all of them.
 pub const MOST_FOLDERS: usize = 5;
 
-const MODELS: &str = "models";
+const MODEL_FOLDERS: &str = "model_folders";
 const IMPORT_PATHS: &str = "import_paths";
 
 /// The text of a new file. It explains itself to whoever finds it in Git.
@@ -26,7 +26,7 @@ const NEW: &str = "\
 # When two folders have a model with the same name, an import gets the first one.
 
 # The models in these folders are in the explorer, and can import each other.
-models:
+model_folders:
   - .
 
 # A model can import the models in these folders too, for example a catalog.
@@ -36,13 +36,13 @@ import_paths: []
 /// The two lists of folders, as they are written in the file.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Project {
-    pub models: Vec<String>,
+    pub model_folders: Vec<String>,
     pub import_paths: Vec<String>,
 }
 
 impl Default for Project {
     fn default() -> Self {
-        Self { models: vec![".".into()], import_paths: Vec::new() }
+        Self { model_folders: vec![".".into()], import_paths: Vec::new() }
     }
 }
 
@@ -62,16 +62,16 @@ impl Project {
         };
         let mapping = document.as_mapping();
         let mapping = mapping.ok_or_else(|| {
-            format!("{FILE}: write a name and a list, such as {MODELS}: [models].")
+            format!("{FILE}: write a name and a list, such as {MODEL_FOLDERS}: [models].")
         })?;
         for (name, value) in mapping.iter() {
             let name = name.as_scalar().map(|name| name.as_string()).unwrap_or_default();
             let list = match name.as_str() {
-                MODELS => &mut project.models,
+                MODEL_FOLDERS => &mut project.model_folders,
                 IMPORT_PATHS => &mut project.import_paths,
                 _ => {
                     return Err(format!(
-                        "{FILE}: {name} is unknown. Use {MODELS} and {IMPORT_PATHS}."
+                        "{FILE}: {name} is unknown. Use {MODEL_FOLDERS} and {IMPORT_PATHS}."
                     ));
                 }
             };
@@ -86,10 +86,12 @@ impl Project {
 
     /// Write the lists to the file, and leave everything else in it as it is.
     pub fn write(&self, folder: &Path) -> Result<(), String> {
-        check_length(MODELS, &self.models)?;
+        check_length(MODEL_FOLDERS, &self.model_folders)?;
         check_length(IMPORT_PATHS, &self.import_paths)?;
         let mut text = read_text(folder)?.unwrap_or_else(|| NEW.into());
-        for (name, list) in [(MODELS, &self.models), (IMPORT_PATHS, &self.import_paths)] {
+        for (name, list) in
+            [(MODEL_FOLDERS, &self.model_folders), (IMPORT_PATHS, &self.import_paths)]
+        {
             let document = parse(&text)?;
             let old = document.as_ref().and_then(|document| document.get_sequence(name));
             if let (Some(document), Some(old)) = (document, old) {
@@ -141,13 +143,13 @@ impl Project {
 
     /// Return the folders in which a model can find another one. The first that has it wins.
     pub fn model_path(&self, folder: &Path) -> Vec<PathBuf> {
-        let entries = self.models.iter().chain(&self.import_paths);
+        let entries = self.model_folders.iter().chain(&self.import_paths);
         entries.map(|entry| full(folder, entry)).collect()
     }
 
     /// Return the folders that are not there.
     pub fn missing(&self, folder: &Path) -> Vec<String> {
-        let entries = self.models.iter().chain(&self.import_paths);
+        let entries = self.model_folders.iter().chain(&self.import_paths);
         entries.filter(|entry| !full(folder, entry).is_dir()).cloned().collect()
     }
 }
@@ -245,7 +247,7 @@ mod tests {
 
     fn lists(models: &[&str], import_paths: &[&str]) -> Project {
         let list = |entries: &[&str]| entries.iter().map(|&entry| entry.into()).collect();
-        Project { models: list(models), import_paths: list(import_paths) }
+        Project { model_folders: list(models), import_paths: list(import_paths) }
     }
 
     /// People write this file by hand. What they leave out has a good value, and a mistake must
@@ -254,16 +256,16 @@ mod tests {
     fn a_file_is_read_or_refused_with_a_reason() {
         assert_eq!(Project::parse("").unwrap(), lists(&["."], &[]));
         assert_eq!(Project::parse("# later\n").unwrap(), lists(&["."], &[]));
-        assert_eq!(Project::parse("models: [2024]").unwrap(), lists(&["2024"], &[]));
-        let both = "models:\n  - 'a'\n  - b\nimport_paths: ['../c']\n";
+        assert_eq!(Project::parse("model_folders: [2024]").unwrap(), lists(&["2024"], &[]));
+        let both = "model_folders:\n  - 'a'\n  - b\nimport_paths: ['../c']\n";
         assert_eq!(Project::parse(both).unwrap(), lists(&["a", "b"], &["../c"]));
         for (text, reason) in [
-            ("model: [a]", "model is unknown"),
+            ("models: [a]", "models is unknown"),
             ("- a", "a name and a list"),
-            ("models: a", "must be a list"),
-            ("models: [[a]]", "must be a list"),
-            ("models: [1, 2, 3, 4, 5, 6]", "at most 5"),
-            ("models: [", "line 1"),
+            ("model_folders: a", "must be a list"),
+            ("model_folders: [[a]]", "must be a list"),
+            ("model_folders: [1, 2, 3, 4, 5, 6]", "at most 5"),
+            ("model_folders: [", "line 1"),
         ] {
             let problem = Project::parse(text).unwrap_err();
             assert!(problem.contains(reason), "{problem}");
@@ -276,12 +278,12 @@ mod tests {
     fn a_change_keeps_the_rest_of_the_file() {
         let place = tempfile::tempdir().unwrap();
         let file = place.path().join(FILE);
-        let old = "# mine\r\nmodels:\r\n  # new\r\n  - 'a' # first\r\n\r\nimport_paths: ['b', 'c'] # old\r\n";
+        let old = "# mine\r\nmodel_folders:\r\n  # new\r\n  - 'a' # first\r\n\r\nimport_paths: ['b', 'c'] # old\r\n";
         fs::write(&file, old).unwrap();
         lists(&["a"], &["b", "c"]).write(place.path()).unwrap();
         assert_eq!(fs::read_to_string(&file).unwrap(), old);
         lists(&["a", "d"], &["c"]).write(place.path()).unwrap();
-        let new = "# mine\r\nmodels:\r\n  # new\r\n  - 'a' # first\r\n  - d\r\n\r\nimport_paths: ['c'] # old\r\n";
+        let new = "# mine\r\nmodel_folders:\r\n  # new\r\n  - 'a' # first\r\n  - d\r\n\r\nimport_paths: ['c'] # old\r\n";
         assert_eq!(fs::read_to_string(&file).unwrap(), new);
     }
 
@@ -291,8 +293,8 @@ mod tests {
     fn every_change_can_be_read_again() {
         let place = tempfile::tempdir().unwrap();
         let olds = [
-            "models:\n- a\n- b\n",
-            "models: [a, b, c]\nimport_paths:\n  - x\n",
+            "model_folders:\n- a\n- b\n",
+            "model_folders: [a, b, c]\nimport_paths:\n  - x\n",
             "import_paths: []",
             "# only a comment\n",
             "",

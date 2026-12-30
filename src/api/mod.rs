@@ -50,7 +50,7 @@ pub enum Command {
         /// The folders with the models that `list_models` returns, at most 5. They can import
         /// each other. Without a project file this is only the open folder, written as `.`.
         #[serde(default)]
-        models: Option<Vec<String>>,
+        model_folders: Option<Vec<String>>,
         /// More folders where a model can import from, at most 5, for example a catalog.
         #[serde(default)]
         import_paths: Option<Vec<String>>,

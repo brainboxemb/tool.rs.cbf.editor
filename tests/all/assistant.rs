@@ -152,7 +152,7 @@ fn a_project_has_more_folders() {
     let set = |params: Value| open.call("set_project", params);
     let status = set(json!({"import_paths": [catalog.path()]})).unwrap();
     let project = &status["project"];
-    assert_eq!(project["models"], json!(["."]));
+    assert_eq!(project["model_folders"], json!(["."]));
     assert!(project["import_paths"][0].as_str().unwrap().starts_with("../"), "{project}");
     assert_eq!(run().unwrap()["problem"], Value::Null);
     let models = open.call("list_models", json!({})).unwrap();
@@ -160,17 +160,17 @@ fn a_project_has_more_folders() {
 
     let path = open.models.path().join("proj.yml");
     let text = fs::read_to_string(&path).unwrap();
-    assert!(set(json!({"models": ["nowhere"]})).unwrap_err().contains("no folder"));
+    assert!(set(json!({"model_folders": ["nowhere"]})).unwrap_err().contains("no folder"));
     let folder = |number: usize| {
         let folder = catalog.path().join(number.to_string());
         fs::create_dir(&folder).unwrap();
         folder
     };
     let six: Vec<_> = (0..6).map(folder).collect();
-    assert!(set(json!({"models": six})).unwrap_err().contains("at most 5"));
+    assert!(set(json!({"model_folders": six})).unwrap_err().contains("at most 5"));
     assert_eq!(fs::read_to_string(&path).unwrap(), text);
 
-    let both = json!({"models": [".", catalog.path()], "import_paths": []});
+    let both = json!({"model_folders": [".", catalog.path()], "import_paths": []});
     set(both).unwrap();
     let models = open.call("list_models", json!({})).unwrap();
     assert_eq!(models["models"].as_array().unwrap().len(), 2, "{models}");
@@ -186,7 +186,7 @@ fn a_mistake_in_a_project_is_told() {
     let path = open.models.path().join("proj.yml");
     fs::write(&path, "import_path: [x]\n").unwrap();
     assert!(run().unwrap_err().contains("import_path is unknown"));
-    assert!(open.call("set_project", json!({"models": ["."]})).is_err());
+    assert!(open.call("set_project", json!({"model_folders": ["."]})).is_err());
     fs::write(&path, "import_paths: [away]\n").unwrap();
     assert_eq!(run().unwrap()["problem"], Value::Null);
     open.call("list_models", json!({})).unwrap();

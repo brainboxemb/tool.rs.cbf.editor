@@ -21,18 +21,18 @@ impl List {
     /// Return the folders that are in this list now.
     pub fn of(self, session: &Session) -> &[String] {
         match self {
-            Self::Models => &session.project().models,
+            Self::Models => &session.project().model_folders,
             Self::ImportPaths => &session.project().import_paths,
         }
     }
 
     /// Make the command that gives this list other folders, and keeps the other list.
     pub fn set(self, folders: Vec<String>) -> Command {
-        let (models, import_paths) = match self {
+        let (model_folders, import_paths) = match self {
             Self::Models => (Some(folders), None),
             Self::ImportPaths => (None, Some(folders)),
         };
-        Command::SetProject { models, import_paths }
+        Command::SetProject { model_folders, import_paths }
     }
 }
 

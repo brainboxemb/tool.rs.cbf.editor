@@ -256,7 +256,7 @@ fn the_user_and_an_assistant_share_the_window() {
 fn the_folders_of_a_project_can_be_changed() {
     let mut screen = Screen::new();
     let file = screen.folder.path().join("proj.yml");
-    fs::write(&file, "models: [hook]\nimport_paths: [knob, away]\n").unwrap();
+    fs::write(&file, "model_folders: [hook]\nimport_paths: [knob, away]\n").unwrap();
     screen.click(icons::ARROWS_CLOCKWISE);
     screen.wait_for("Folder not found: away");
     assert!(screen.shows("Wall hook") && !screen.shows("Star knob"));

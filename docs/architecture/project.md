@@ -15,16 +15,16 @@ model may import from.
 each other. For more, there is `proj.yml` in the folder that you open:
 
 ```yaml
-models:
+model_folders:
   - models
 import_paths:
   - ../catalog.cad.cbf/models
 ```
 
-- **`models`** has the folders of the explorer. Without it, this is the whole folder.
+- **`model_folders`** has the folders of the explorer. Without it, this is the whole folder.
 - **`import_paths`** has folders that a model can only import from. They stay out of the explorer,
   or a large catalog would hide your own few models.
-- **The order counts.** CBF looks beside the model, then in `models`, then in `import_paths`. The first
+- **The order counts.** CBF looks beside the model, then in `model_folders`, then in `import_paths`. The first
   folder that has the name wins, so a new version in the workspace goes before the old one in the
   catalog. [How CBF looks for a file](https://github.com/brainboxemb/lib.py.cad.cbf/blob/main/docs/architecture/importing.md).
 - **Paths start at the file**, so it can be in Git and works on every computer that has the same
