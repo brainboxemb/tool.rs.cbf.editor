@@ -1,11 +1,12 @@
-//! Open the window, or run one model when this program starts itself for that.
+//! Open the window. With an argument, run one model for the window or serve an AI assistant.
 //!
 //! ---
-//! architecture: [ARCH-PROCESS-01]
+//! architecture: [ARCH-PROCESS-01, ARCH-MCP-01]
 
 // Without this, Windows opens a black window behind ours.
 #![cfg_attr(windows, windows_subsystem = "windows")]
 
+use cbf_remote::api::mcp;
 use cbf_remote::model::{Run, worker};
 use cbf_remote::window::Window;
 use eframe::{egui, icon_data};
@@ -13,10 +14,25 @@ use std::path::PathBuf;
 
 const TITLE: &str = concat!("CBF Remote ", env!("CARGO_PKG_VERSION"));
 
+const NAME: &str = "cbf-remote";
+
+/// Where an open window says how to reach it. The variable gives another place.
+fn control_folder() -> Option<PathBuf> {
+    match std::env::var_os("CBF_REMOTE_CONTROL_DIR") {
+        Some(folder) => Some(folder.into()),
+        None => Some(eframe::storage_dir(NAME)?.join("control")),
+    }
+}
+
 fn main() -> eframe::Result {
     let argument = std::env::args_os().nth(1);
     if argument.as_deref() == Some(worker::ARGUMENT.as_ref()) {
         std::process::exit(worker::main());
+    }
+    if argument.as_deref() == Some(mcp::ARGUMENT.as_ref()) {
+        let folder = control_folder().expect("a computer with a folder for settings");
+        // Leave at once when the assistant does, also when a call is still waiting.
+        std::process::exit(mcp::main(folder).is_err().into());
     }
     let icon = icon_data::from_png_bytes(include_bytes!("../assets/icon.png"));
     let options = eframe::NativeOptions {
@@ -28,13 +44,16 @@ fn main() -> eframe::Result {
         ..Default::default()
     };
     eframe::run_native(
-        "cbf-remote",
+        NAME,
         options,
         Box::new(|context| {
             let mut window = Window::new(context, Box::new(Run::start));
             // A folder can be given, for example by a shortcut on the desktop.
             if let Some(folder) = argument.map(PathBuf::from).filter(|path| path.is_dir()) {
-                window.show_folder(folder, &context.egui_ctx);
+                window.show_folder(folder);
+            }
+            if let Some(folder) = control_folder() {
+                window.listen(folder);
             }
             Ok(Box::new(window))
         }),

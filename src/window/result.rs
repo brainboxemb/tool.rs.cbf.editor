@@ -4,6 +4,7 @@
 //! architecture: [ARCH-WINDOW-01]
 
 use super::{Action, commands};
+use crate::api::Command;
 use crate::cad::Program;
 use crate::document::Document;
 use crate::model::{Problem, Report, Solid};
@@ -69,7 +70,7 @@ fn contents(ui: &mut egui::Ui, document: &Document) -> Option<Action> {
     let mut action = None;
     if let Some(problem) = &report.problem {
         let color = ui.visuals().error_fg_color;
-        action = action.or(show_problem(ui, problem, color));
+        action = action.or(show_problem(ui, document.id, problem, color));
         if report.has_design {
             ui.weak(format!("The new design in {program} is not complete."));
         }
@@ -78,7 +79,7 @@ fn contents(ui: &mut egui::Ui, document: &Document) -> Option<Action> {
     }
     for warning in &report.warnings {
         let color = ui.visuals().warn_fg_color;
-        action = action.or(show_problem(ui, warning, color));
+        action = action.or(show_problem(ui, document.id, warning, color));
     }
     if !report.output.is_empty() {
         ui.add_space(4.0);
@@ -90,6 +91,7 @@ fn contents(ui: &mut egui::Ui, document: &Document) -> Option<Action> {
 
 fn show_problem(
     ui: &mut egui::Ui,
+    file: u64,
     problem: &Problem,
     color: egui::Color32,
 ) -> Option<Action> {
@@ -98,7 +100,7 @@ fn show_problem(
         if let Some(line) = problem.line
             && ui.link(format!("Line {line}")).clicked()
         {
-            action = Some(Action::GoToLine(line));
+            action = Some(Action::Do(Command::ShowModel { file, line: Some(line) }));
         }
         ui.label(RichText::new(&problem.text).color(color));
     });

@@ -3,12 +3,14 @@
 //! Each module has one task, and only `window` knows about the screen.
 //!
 //! ---
-//! architecture: [ARCH-PROCESS-01, ARCH-WINDOW-01]
+//! architecture: [ARCH-COMMAND-01, ARCH-PROCESS-01, ARCH-WINDOW-01]
 
+pub mod api;
 pub mod cad;
 pub mod document;
 pub mod explorer;
 pub mod model;
+pub mod session;
 pub mod window;
 
 /// Start a program without a black window next to ours.

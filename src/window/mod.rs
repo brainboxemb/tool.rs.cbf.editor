@@ -1,10 +1,10 @@
 //! The window: the explorer on the left, the editor, and the result below it.
 //!
-//! This file holds the state and does what a button asks. The other files here only draw a
-//! part of the window, and return an [`Action`] when the user wants something.
+//! The files here draw what the [`Session`] holds. When the user wants something, they return an
+//! [`Action`]. Almost always that is a [`Command`], the same one that an AI assistant can send.
 //!
 //! ---
-//! architecture: [ARCH-WINDOW-01]
+//! architecture: [ARCH-WINDOW-01, ARCH-COMMAND-01]
 
 mod commands;
 mod editor;
@@ -12,21 +12,20 @@ mod explorer;
 mod question;
 mod result;
 
+use crate::api::{Command, port::Port};
 use crate::cad::Program;
-use crate::document::{Documents, Result};
-use crate::explorer::Folder;
-use crate::model::{Job, Run};
+use crate::session::{Refusal, Session, Shared, Start};
 use eframe::egui::{self, Key, KeyboardShortcut, Modifiers};
 use egui_phosphor::regular as icons;
 use question::Question;
 use std::path::PathBuf;
-use std::sync::mpsc::{Receiver, channel};
-use std::thread;
+use std::sync::Arc;
 
 /// The names of what we remember for the next time.
 const FOLDER: &str = "folder";
 const PROGRAM: &str = "program";
 const LINE_NUMBERS: &str = "line_numbers";
+const ASSISTANTS: &str = "assistants";
 
 const NEW: KeyboardShortcut = KeyboardShortcut::new(Modifiers::COMMAND, Key::N);
 const OPEN: KeyboardShortcut = KeyboardShortcut::new(Modifiers::COMMAND, Key::O);
@@ -36,56 +35,27 @@ const RUN: KeyboardShortcut = KeyboardShortcut::new(Modifiers::NONE, Key::F5);
 /// What the user asks for with a button, a key or a click.
 #[derive(Clone, Debug, PartialEq)]
 pub enum Action {
+    Do(Command),
+    /// These first ask for a folder or a file, and then send a command.
     ChooseFolder,
-    ScanFolder,
-    New,
     ChooseFile,
-    Open(PathBuf),
-    Save,
-    SaveAs,
-    /// Save, also when another program changed the file.
-    Overwrite,
-    /// Close the file with this id, after a question when it is not saved.
-    Close(u64),
-    /// Close it and throw away the changes.
-    Discard(u64),
-    Run,
-    Stop,
-    GoToLine(usize),
+    SaveAs(u64),
     /// Close the window and throw away all changes.
     Quit,
 }
 
-/// Starts a run and calls the function when it has ended. The tests give another one.
-pub type Start = Box<dyn Fn(Job, Box<dyn FnOnce() + Send>) -> Run>;
-
-/// A run that is busy, and the file that it belongs to.
-struct Busy {
-    run: Run,
-    id: u64,
-    /// The text that runs. The user can type on in the meantime.
-    text: String,
-    program: Program,
-}
-
-/// The whole window.
+/// The whole window. What is open is in the session; here is only how the user sees it.
 pub struct Window {
-    documents: Documents,
-    folder: Option<PathBuf>,
-    models: Folder,
-    /// The models that another thread is looking for. A folder can be large or far away.
-    scan: Option<Receiver<Folder>>,
+    session: Shared,
     filter: String,
-    start: Start,
-    /// The CAD program for the next run.
-    program: Program,
-    /// The run that is busy.
-    run: Option<Busy>,
     question: Option<Question>,
     line_numbers: bool,
     result_view: result::View,
-    /// The line that the editor must show next.
-    go_to: Option<usize>,
+    /// Where we write how AI assistants can reach this window. The tests have no such folder.
+    control: Option<PathBuf>,
+    /// Whether the user lets AI assistants use this window.
+    assistants: bool,
+    port: Option<Port>,
     had_focus: bool,
     may_quit: bool,
 }
@@ -93,82 +63,124 @@ pub struct Window {
 impl Window {
     /// Make the window, with the folder of the last time.
     pub fn new(context: &eframe::CreationContext<'_>, start: Start) -> Self {
-        let stored = context.storage.and_then(|storage| storage.get_string(FOLDER));
-        let folder = stored.map(PathBuf::from).filter(|folder| folder.is_dir());
-        let program = context.storage.and_then(|storage| storage.get_string(PROGRAM));
-        let program = program.and_then(|name| Program::from_backend(&name));
-        let stored = context.storage.and_then(|storage| storage.get_string(LINE_NUMBERS));
-        let line_numbers = stored.as_deref() != Some("false");
+        let stored = |name| context.storage.and_then(|storage| storage.get_string(name));
         let mut fonts = egui::FontDefinitions::default();
         egui_phosphor::add_to_fonts(&mut fonts, egui_phosphor::Variant::Regular);
         context.egui_ctx.set_fonts(fonts);
+        let screen = context.egui_ctx.clone();
+        let session = Session::new(start, Arc::new(move || screen.request_repaint()));
         let mut window = Self {
-            documents: Documents::default(),
-            folder,
-            models: Folder::default(),
-            scan: None,
+            session: Shared::new(session),
             filter: String::new(),
-            start,
-            program: program.unwrap_or_default(),
-            run: None,
             question: None,
-            line_numbers,
+            line_numbers: stored(LINE_NUMBERS).as_deref() != Some("false"),
             result_view: result::View::default(),
-            go_to: None,
+            control: None,
+            assistants: stored(ASSISTANTS).as_deref() != Some("false"),
+            port: None,
             had_focus: true,
             may_quit: false,
         };
-        window.do_action(Action::ScanFolder, &context.egui_ctx);
+        if let Some(program) = stored(PROGRAM).and_then(|name| Program::from_backend(&name))
+        {
+            window.send(Command::ChooseProgram { program });
+        }
+        if let Some(folder) = stored(FOLDER).map(PathBuf::from).filter(|path| path.is_dir())
+        {
+            window.show_folder(folder);
+        }
         window
     }
 
     /// Show the models of this folder.
-    pub fn show_folder(&mut self, folder: PathBuf, context: &egui::Context) {
-        self.folder = Some(folder);
-        self.models = Folder::default();
-        self.do_action(Action::ScanFolder, context);
+    pub fn show_folder(&mut self, folder: PathBuf) {
+        self.send(Command::OpenFolder { folder });
     }
 
-    fn do_action(&mut self, action: Action, context: &egui::Context) {
+    /// The state behind this window.
+    pub fn session(&self) -> Shared {
+        self.session.clone()
+    }
+
+    /// Let AI assistants use this window, unless the user has turned that off. They find it with
+    /// a file in this folder.
+    pub fn listen(&mut self, control: PathBuf) {
+        self.control = Some(control);
+        self.open_port();
+    }
+
+    /// Open or close the port, as the user wants it.
+    fn open_port(&mut self) {
+        self.port = None;
+        let Some(folder) = self.control.as_ref().filter(|_| self.assistants) else {
+            return;
+        };
+        match Port::open(folder, self.session.clone()) {
+            Ok(port) => self.port = Some(port),
+            Err(error) => {
+                self.assistants = false;
+                let text = format!("AI assistants cannot use this window: {error}.");
+                self.question = Some(Question::message(text));
+            }
+        }
+    }
+
+    fn send(&mut self, command: Command) {
+        let session = self.session.clone();
+        let mut session = session.lock();
+        self.do_actions(&mut session, vec![Action::Do(command)]);
+    }
+
+    /// Send the commands. Return the other actions, because those may not hold the session.
+    fn do_actions(&mut self, session: &mut Session, actions: Vec<Action>) -> Vec<Action> {
+        let mut others = Vec::new();
+        for action in actions {
+            let Action::Do(command) = action else {
+                others.push(action);
+                continue;
+            };
+            match session.execute(command) {
+                // F5 during a run does nothing, as the button.
+                Ok(()) | Err(Refusal::Busy) => {}
+                Err(Refusal::NoPlace(file)) => others.push(Action::SaveAs(file)),
+                Err(refusal) => self.question = Some(Question::about(refusal, session)),
+            }
+        }
+        others
+    }
+
+    /// Do what needs a dialog. The session is free in the meantime, so others can go on.
+    fn ask(&mut self, action: Action, context: &egui::Context) {
         match action {
+            Action::Do(command) => self.send(command),
             Action::ChooseFolder => {
                 if let Some(folder) = self.dialog().pick_folder() {
-                    self.show_folder(folder, context);
+                    self.show_folder(folder);
                 }
             }
-            Action::ScanFolder => self.scan(context),
-            Action::New => self.documents.add_new(),
             Action::ChooseFile => {
                 if let Some(path) = self.dialog().add_filter("Python", &["py"]).pick_file()
                 {
-                    self.open(path);
+                    self.send(Command::OpenModel { path });
                 }
             }
-            Action::Open(path) => self.open(path),
-            Action::Save => self.save(context),
-            Action::SaveAs => {
-                self.save_as(context);
-            }
-            Action::Overwrite => {
-                let document = self.documents.active();
-                if let Some(path) = document.and_then(|document| document.path.clone()) {
-                    self.write(path, context);
+            Action::SaveAs(file) => {
+                let name = {
+                    let session = self.session.lock();
+                    let all = &session.documents().all;
+                    all.iter().find(|one| one.id == file).map(|one| one.name())
+                };
+                let Some(name) = name else {
+                    return;
+                };
+                let name = name.replace("new model", "model.py");
+                let dialog = self.dialog().add_filter("Python", &["py"]);
+                if let Some(path) = dialog.set_file_name(name).save_file() {
+                    // The dialog has asked already whether another file may go.
+                    let path = Some(path);
+                    self.send(Command::SaveModel { file, path, overwrite: true });
                 }
             }
-            Action::Close(id) => match self.documents.find(id) {
-                Some(document) if document.is_changed() => {
-                    self.question = Some(Question::close(document));
-                }
-                _ => self.close(id),
-            },
-            Action::Discard(id) => self.close(id),
-            Action::Run => self.run(context),
-            Action::Stop => {
-                if let Some(busy) = &self.run {
-                    busy.run.stop();
-                }
-            }
-            Action::GoToLine(line) => self.go_to = Some(line),
             Action::Quit => {
                 self.may_quit = true;
                 context.send_viewport_cmd(egui::ViewportCommand::Close);
@@ -178,159 +190,50 @@ impl Window {
 
     fn dialog(&self) -> rfd::FileDialog {
         let dialog = rfd::FileDialog::new();
-        match &self.folder {
+        match self.session.lock().folder() {
             Some(folder) => dialog.set_directory(folder),
             None => dialog,
         }
     }
 
-    fn scan(&mut self, context: &egui::Context) {
-        let Some(folder) = self.folder.clone() else {
-            return;
-        };
-        let (sender, receiver) = channel();
-        let context = context.clone();
-        thread::spawn(move || {
-            // Nobody listens any more when the user chose another folder.
-            let _ = sender.send(Folder::scan(&folder));
-            context.request_repaint();
-        });
-        self.scan = Some(receiver);
-    }
-
-    fn open(&mut self, path: PathBuf) {
-        let name = path.display().to_string();
-        if let Err(error) = self.documents.open(path) {
-            self.question =
-                Some(Question::message(format!("Cannot open {name}: {error}.")));
-        }
-    }
-
-    fn close(&mut self, id: u64) {
-        // The result would have no place to go to, so stop the run as well.
-        self.run.take_if(|busy| busy.id == id);
-        self.documents.close(id);
-    }
-
-    fn save(&mut self, context: &egui::Context) {
-        let Some(document) = self.documents.active() else {
-            return;
-        };
-        match document.path.clone() {
-            None => self.save_as(context),
-            Some(_) if document.changed_elsewhere() => {
-                self.question = Some(Question::overwrite(document));
-            }
-            Some(path) => self.write(path, context),
-        }
-    }
-
-    fn save_as(&mut self, context: &egui::Context) {
-        let Some(name) = self.documents.active().map(|document| document.name()) else {
-            return;
-        };
-        let name = name.replace("new model", "model.py");
-        let dialog = self.dialog().add_filter("Python", &["py"]);
-        if let Some(path) = dialog.set_file_name(name).save_file() {
-            self.write(path, context);
-        }
-    }
-
-    fn write(&mut self, path: PathBuf, context: &egui::Context) {
-        let Some(document) = self.documents.active() else {
-            return;
-        };
-        let name = path.display().to_string();
-        match document.save(path) {
-            // The title of the model can be new, or the whole file.
-            Ok(()) => self.scan(context),
-            Err(error) => {
-                self.question =
-                    Some(Question::message(format!("Cannot save {name}: {error}.")));
-            }
-        }
-    }
-
-    fn run(&mut self, context: &egui::Context) {
-        if self.run.is_some() {
-            return;
-        }
-        let folder = self.folder.clone();
-        let unsaved = self.documents.unsaved();
-        let Some(document) = self.documents.active() else {
-            return;
-        };
-        document.refresh();
-        let text = document.text.clone();
-        let job = Job {
-            program: self.program,
-            path: document.path.clone().unwrap_or_else(|| document.name().into()),
-            text: text.clone(),
-            folder,
-            unsaved,
-            previous: document.built.clone(),
-        };
-        document.result = None;
-        let id = document.id;
-        let context = context.clone();
-        let run = (self.start)(job, Box::new(move || context.request_repaint()));
-        let program = self.program;
-        self.run = Some(Busy { run, id, text, program });
-    }
-
-    /// Take over what the other threads have ready.
-    fn collect(&mut self) {
-        if let Some(models) = self.scan.as_ref().and_then(|scan| scan.try_recv().ok()) {
-            self.models = models;
-            self.scan = None;
-        }
-        let report = self.run.as_ref().and_then(|busy| busy.run.report());
-        if let Some(report) = report
-            && let Some(busy) = self.run.take()
-            && let Some(document) = self.documents.find(busy.id)
-        {
-            document.built.clone_from(&report.built);
-            document.result =
-                Some(Result { report, text: busy.text, program: busy.program });
-        }
-    }
-
     /// Look at the files again when the user comes back from another program.
-    fn refresh(&mut self, context: &egui::Context) {
+    fn refresh(&mut self, session: &mut Session, context: &egui::Context) {
         let has_focus = context.input(|input| input.focused);
         if has_focus && !self.had_focus {
-            self.documents.all.iter_mut().for_each(|document| document.refresh());
-            self.scan(context);
+            session.refresh();
         }
         self.had_focus = has_focus;
     }
 
-    fn keys(&self, context: &egui::Context) -> Vec<Action> {
+    fn keys(&self, session: &Session, context: &egui::Context) -> Vec<Action> {
         if self.question.is_some() {
             return Vec::new();
         }
-        let keys = [
-            (NEW, Action::New),
-            (OPEN, Action::ChooseFile),
-            (SAVE, Action::Save),
-            (RUN, Action::Run),
-        ];
+        let mut keys =
+            vec![(NEW, Action::Do(Command::NewModel {})), (OPEN, Action::ChooseFile)];
+        if let Some(document) = session.documents().active() {
+            keys.push((SAVE, save(document.id)));
+            keys.push((RUN, Action::Do(Command::RunModel { file: document.id })));
+        }
         let pressed =
             |key: &KeyboardShortcut| context.input_mut(|input| input.consume_shortcut(key));
         let asked = keys.into_iter().filter(|(key, _)| pressed(key));
         asked.map(|(_, action)| action).collect()
     }
 
-    fn ask_before_quit(&mut self, context: &egui::Context) {
+    fn ask_before_quit(&mut self, session: &Session, context: &egui::Context) {
         let wants_to = context.input(|input| input.viewport().close_requested());
-        if wants_to && !self.may_quit && self.documents.is_changed() {
+        if wants_to && !self.may_quit && session.documents().is_changed() {
             context.send_viewport_cmd(egui::ViewportCommand::CancelClose);
             self.question = Some(Question::quit());
         }
     }
 
-    fn toolbar(&mut self, ui: &mut egui::Ui) -> Vec<Action> {
-        let has_file = self.documents.active().is_some();
+    fn toolbar(&mut self, ui: &mut egui::Ui, session: &Session) -> Vec<Action> {
+        // Without a file these buttons are off, so the number does not matter then.
+        let file = session.documents().active().map(|document| document.id);
+        let (has_file, file) = (file.is_some(), file.unwrap_or_default());
+        let mut program = session.program();
         let mut actions = Vec::new();
         let mut button = |ui: &mut egui::Ui, (icon, text), key, enabled, action| {
             let mut button =
@@ -352,28 +255,22 @@ impl Window {
                     Action::ChooseFolder,
                 );
                 ui.separator();
-                button(ui, (icons::FILE_PLUS, "New"), Some(&NEW), true, Action::New);
+                button(ui, (icons::FILE_PLUS, "New"), Some(&NEW), true, new());
                 button(ui, (icons::FILE, "Open…"), Some(&OPEN), true, Action::ChooseFile);
-                button(
-                    ui,
-                    (icons::FLOPPY_DISK, "Save"),
-                    Some(&SAVE),
-                    has_file,
-                    Action::Save,
-                );
+                button(ui, (icons::FLOPPY_DISK, "Save"), Some(&SAVE), has_file, save(file));
                 button(
                     ui,
                     (icons::FLOPPY_DISK_BACK, "Save as…"),
                     None,
                     has_file,
-                    Action::SaveAs,
+                    Action::SaveAs(file),
                 );
                 ui.separator();
-                let is_busy = self.run.is_some();
+                let is_busy = session.busy().is_some();
                 ui.label("Build in");
                 ui.add_enabled_ui(!is_busy, |ui| {
-                    for program in Program::ALL {
-                        ui.selectable_value(&mut self.program, program, program.name());
+                    for one in Program::ALL {
+                        ui.selectable_value(&mut program, one, one.name());
                     }
                 });
                 button(
@@ -381,19 +278,38 @@ impl Window {
                     (icons::PLAY, "Run"),
                     Some(&RUN),
                     has_file && !is_busy,
-                    Action::Run,
+                    Action::Do(Command::RunModel { file }),
                 );
-                button(ui, (icons::STOP, "Stop"), None, is_busy, Action::Stop);
+                let stop = Action::Do(Command::StopRun {});
+                button(ui, (icons::STOP, "Stop"), None, is_busy, stop);
                 let right = egui::Layout::right_to_left(egui::Align::Center);
                 ui.with_layout(right, |ui| {
                     theme_button(ui);
                     ui.toggle_value(&mut self.line_numbers, icons::LIST_NUMBERS)
                         .on_hover_text("Line numbers");
+                    if self.control.is_some() {
+                        let robot = ui.toggle_value(&mut self.assistants, icons::ROBOT);
+                        let text = "AI assistants on this computer can use this window";
+                        if robot.on_hover_text(text).changed() {
+                            self.open_port();
+                        }
+                    }
                 });
             });
         });
+        if program != session.program() {
+            actions.push(Action::Do(Command::ChooseProgram { program }));
+        }
         actions
     }
+}
+
+fn new() -> Action {
+    Action::Do(Command::NewModel {})
+}
+
+fn save(file: u64) -> Action {
+    Action::Do(Command::SaveModel { file, path: None, overwrite: false })
 }
 
 /// Put an icon in front of a text.
@@ -415,41 +331,49 @@ fn theme_button(ui: &mut egui::Ui) {
 impl eframe::App for Window {
     fn ui(&mut self, ui: &mut egui::Ui, _: &mut eframe::Frame) {
         let context = ui.ctx().clone();
-        self.collect();
-        self.refresh(&context);
-        self.ask_before_quit(&context);
-        let mut actions = self.keys(&context);
-        actions.extend(self.toolbar(ui));
-        let is_scanning = self.scan.is_some();
-        let folder = self.folder.as_deref();
-        let active = self.documents.active().and_then(|document| document.path.clone());
-        let models = &self.models;
-        let explorer = explorer::Explorer { folder, models, is_scanning, active };
+        let shared = self.session.clone();
+        // Nobody else can change something between drawing and what the user does with it.
+        let mut session = shared.lock();
+        session.collect();
+        self.refresh(&mut session, &context);
+        self.ask_before_quit(&session, &context);
+        let line = session.take_line();
+        let mut actions = self.keys(&session, &context);
+        actions.extend(self.toolbar(ui, &session));
+        let documents = session.documents();
+        let explorer = explorer::Explorer {
+            folder: session.folder(),
+            models: session.models(),
+            is_scanning: session.is_scanning(),
+            active: documents.active().and_then(|document| document.path.clone()),
+        };
         actions.extend(explorer.show(ui, &mut self.filter));
-        let busy = self.run.as_ref().map(|busy| (busy.id, busy.program));
-        if let Some(document) = self.documents.active() {
-            let busy = busy.filter(|(id, _)| *id == document.id);
+        if let Some(document) = documents.active() {
+            let busy = session.busy().filter(|(file, _)| *file == document.id);
             let program = busy.map(|(_, program)| program);
             actions.extend(result::show(ui, document, program, &mut self.result_view));
         }
-        let view =
-            editor::View { line_numbers: self.line_numbers, go_to: self.go_to.take() };
-        actions.extend(editor::show(ui, &mut self.documents, &view));
+        let view = editor::View { line_numbers: self.line_numbers, go_to: line };
+        actions.extend(editor::show(ui, documents, &view));
         if let Some(question) = &self.question
             && let Some(answer) = question.show(&context)
         {
             self.question = None;
             actions.extend(answer);
         }
-        for action in actions {
-            self.do_action(action, &context);
+        let others = self.do_actions(&mut session, actions);
+        drop(session);
+        for action in others {
+            self.ask(action, &context);
         }
     }
 
     fn save(&mut self, storage: &mut dyn eframe::Storage) {
         storage.set_string(LINE_NUMBERS, self.line_numbers.to_string());
-        storage.set_string(PROGRAM, self.program.backend().into());
-        if let Some(folder) = &self.folder {
+        storage.set_string(ASSISTANTS, self.assistants.to_string());
+        let session = self.session.lock();
+        storage.set_string(PROGRAM, session.program().backend().into());
+        if let Some(folder) = session.folder() {
             storage.set_string(FOLDER, folder.to_string_lossy().into_owned());
         }
     }

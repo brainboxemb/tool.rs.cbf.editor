@@ -1,9 +1,10 @@
 //! Use the window as a user does, by its texts and buttons, without a screen.
 //!
 //! ---
-//! architecture: [ARCH-WINDOW-01, ARCH-EXPLORER-01, ARCH-FILES-01]
+//! architecture: [ARCH-WINDOW-01, ARCH-COMMAND-01, ARCH-EXPLORER-01, ARCH-FILES-01]
 
 use crate::pretend::Pretend;
+use cbf_remote::api::Command;
 use cbf_remote::window::Window;
 use eframe::egui::{self, accesskit::Role};
 use egui_kittest::Harness;
@@ -37,7 +38,7 @@ impl Screen {
                     cad.start(job, ready)
                 });
                 let mut window = Window::new(context, start);
-                window.show_folder(path, &context.egui_ctx);
+                window.show_folder(path);
                 window
             });
         let mut screen = Self { harness, folder };
@@ -210,4 +211,40 @@ fn a_run_uses_the_text_of_the_other_tabs() {
     screen.wait_for("1 solid");
     assert!(screen.shows("not saved"));
     assert_eq!(fs::read_to_string(screen.file("hook")).unwrap(), HOOK);
+}
+
+/// The user must see what an assistant does, in the same window and at once. And what the user
+/// typed must be there for the assistant, or they work on two different models.
+#[test]
+fn the_user_and_an_assistant_share_the_window() {
+    let mut screen = Screen::new();
+    let session = screen.harness.state().session();
+    let call = |command| session.call(command).unwrap();
+    let model = call(Command::OpenModel { path: screen.file("hook") });
+    screen.harness.run_steps(3);
+    assert!(screen.shows("hook.py"));
+    screen.type_text("# mine\n");
+    // Undo goes back to a moment when nobody typed for a second.
+    screen.harness.run_steps(10);
+    let model = call(Command::ReadModel { file: model["file"].as_u64().unwrap() });
+    let text = model["text"].as_str().unwrap();
+    assert!(text.contains("# mine"));
+    let file = model["file"].as_u64().unwrap();
+    let version = model["version"].as_str().unwrap().into();
+    let text = format!("{text}# yours\n");
+    call(Command::WriteModel { file, text, version });
+    screen.harness.run_steps(3);
+    let typed = screen.harness.get_by_role(Role::MultilineTextInput).value().unwrap();
+    assert!(typed.contains("# mine") && typed.contains("# yours"));
+    call(Command::RunModel { file });
+    screen.harness.run_steps(3);
+    assert!(screen.shows("20 × 30 × 40"));
+    // The user can undo what the assistant wrote, as if it was typed.
+    let editor = screen.harness.get_by_role(Role::MultilineTextInput);
+    editor.focus();
+    screen.harness.run_steps(10);
+    screen.harness.key_press_modifiers(egui::Modifiers::COMMAND, egui::Key::Z);
+    screen.harness.run_steps(3);
+    let typed = screen.harness.get_by_role(Role::MultilineTextInput).value().unwrap();
+    assert!(typed.contains("# mine") && !typed.contains("# yours"), "{typed}");
 }

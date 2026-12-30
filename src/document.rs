@@ -6,6 +6,7 @@
 use crate::cad::{Built, Program};
 use crate::model::Report;
 use std::collections::BTreeMap;
+use std::hash::{DefaultHasher, Hash, Hasher};
 use std::path::{Path, PathBuf};
 use std::{fs, io};
 
@@ -62,6 +63,14 @@ impl Document {
         self.text != self.on_disk
     }
 
+    /// Return a short text that differs for every other text in the editor. With it, whoever
+    /// writes shows which text they have read.
+    pub fn version(&self) -> String {
+        let mut hasher = DefaultHasher::new();
+        self.text.hash(&mut hasher);
+        format!("{:016x}", hasher.finish())
+    }
+
     /// Take over the file when another program changed it, but never throw away work.
     pub fn refresh(&mut self) {
         if self.is_changed() || !self.changed_elsewhere() {
@@ -103,8 +112,15 @@ pub struct Documents {
 }
 
 impl Documents {
-    pub fn active(&mut self) -> Option<&mut Document> {
-        self.all.get_mut(self.active)
+    pub fn active(&self) -> Option<&Document> {
+        self.all.get(self.active)
+    }
+
+    /// Put this file in front.
+    pub fn show(&mut self, id: u64) {
+        if let Some(index) = self.all.iter().position(|document| document.id == id) {
+            self.active = index;
+        }
     }
 
     pub fn find(&mut self, id: u64) -> Option<&mut Document> {
@@ -192,7 +208,7 @@ mod tests {
     #[test]
     fn line_ends_stay_the_same() {
         let (_folder, path, mut documents) = opened("a\r\nb\r\n");
-        let document = documents.active().unwrap();
+        let document = documents.all.first_mut().unwrap();
         assert_eq!(document.text, "a\nb\n");
         assert!(!document.is_changed());
         document.text.push_str("c\n");
@@ -206,7 +222,7 @@ mod tests {
     fn a_change_elsewhere_never_costs_work() {
         let (_folder, path, mut documents) = opened("old");
         fs::write(&path, "new").unwrap();
-        let document = documents.active().unwrap();
+        let document = documents.all.first_mut().unwrap();
         document.refresh();
         assert_eq!(document.text, "new");
         assert!(!document.changed_elsewhere());
@@ -232,7 +248,7 @@ mod tests {
     #[test]
     fn a_title_says_which_model_it_is() {
         let (_folder, path, mut documents) = opened("a");
-        let document = documents.active().unwrap();
+        let document = documents.all.first_mut().unwrap();
         assert_eq!(document.title(), "plate.py");
         document.save(path.with_file_name("model.py")).unwrap();
         assert!(document.title().ends_with("/model.py"));

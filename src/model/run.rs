@@ -5,7 +5,7 @@
 
 use super::worker;
 use crate::cad::{Built, Cad, Program, Stopped};
-use serde::Deserialize;
+use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 use std::collections::BTreeMap;
 use std::io::{BufRead, BufReader, Read, Write};
@@ -35,7 +35,7 @@ pub struct Job {
 }
 
 /// One measured solid, in millimeters.
-#[derive(Clone, Debug, Deserialize, PartialEq)]
+#[derive(Clone, Debug, Deserialize, PartialEq, Serialize)]
 pub struct Solid {
     pub volume: f64,
     pub minimum: [f64; 3],
@@ -43,7 +43,7 @@ pub struct Solid {
 }
 
 /// Something that the user must know, with the line of the model when that is known.
-#[derive(Clone, Debug, Default, Deserialize, PartialEq)]
+#[derive(Clone, Debug, Default, Deserialize, PartialEq, Serialize)]
 pub struct Problem {
     pub line: Option<usize>,
     pub text: String,

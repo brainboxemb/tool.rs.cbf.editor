@@ -42,6 +42,34 @@ program is not signed.
 SolidCraft the control port must be on; for MitCAD, `mitcad-cli` must be installed.
 See [SolidCraft](docs/architecture/solidcraft.md) and [MitCAD](docs/architecture/mitcad.md).
 
+## Let an AI assistant use it
+
+Everything that you can click, an AI assistant can do too, through MCP. It works in the window
+that you have open, so you see what it does, and you can type in the same model.
+
+1. Start CBF Remote, and keep it open.
+2. Tell your assistant to start `cbf-remote.exe --mcp`. For Claude Code:
+
+   ```shell
+   claude mcp add cbf-remote -- C:\path\to\cbf-remote.exe --mcp
+   ```
+
+   For Claude Desktop and many others, in the settings for MCP servers:
+
+   ```json
+   {
+     "mcpServers": {
+       "cbf-remote": {"command": "C:\\path\\to\\cbf-remote.exe", "args": ["--mcp"]}
+     }
+   }
+   ```
+
+3. Ask for something, such as "make the plate 5 mm thicker and build it".
+
+Your text is safe: the assistant is refused when it would overwrite what you typed. But a model is
+a Python program, and the assistant can run one. Turn the button with the robot, at the right of
+the toolbar, off when you do not want that.
+
 ## Develop it
 
 You need [Rust](https://rustup.rs). CBF is a submodule, so clone with it:

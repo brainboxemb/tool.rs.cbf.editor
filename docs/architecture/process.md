@@ -22,4 +22,5 @@ Python with CBF, and nothing else. The two exchange one line of JSON at a time;
 - Every run starts with a fresh Python, so nothing of an earlier run is left.
 
 **This is no protection.** A model can do everything that the user can do, such as remove
-files. Only run models that you trust.
+files. Only run models that you trust. That is also true for a model that
+an AI assistant wrote.

@@ -4,6 +4,7 @@
 //! architecture: [ARCH-WINDOW-01, ARCH-EXPLORER-01]
 
 use super::{Action, icon_text};
+use crate::api::Command;
 use crate::explorer::{Folder, Model};
 use eframe::egui::{self, RichText};
 use egui_phosphor::regular as icons;
@@ -39,7 +40,7 @@ impl Explorer<'_> {
                 .on_hover_text("Look for models again")
                 .clicked()
             {
-                action = Some(Action::ScanFolder);
+                action = Some(Action::Do(Command::ListModels { search: None }));
             }
             let name = folder.file_name().unwrap_or(folder.as_os_str());
             let name = RichText::new(name.to_string_lossy()).strong();
@@ -80,7 +81,7 @@ impl Explorer<'_> {
         }
         for model in &folder.models {
             if self.show_model(ui, model) {
-                *action = Some(Action::Open(model.path.clone()));
+                *action = Some(Action::Do(Command::OpenModel { path: model.path.clone() }));
             }
         }
     }
