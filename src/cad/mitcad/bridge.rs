@@ -87,7 +87,7 @@ impl<W: Write> Client<W> {
         let params = json!({
             "protocolVersion": "2025-06-18",
             "capabilities": {},
-            "clientInfo": {"name": "cbf-remote", "version": version},
+            "clientInfo": {"name": "cbf-editor", "version": version},
         });
         self.request("initialize", &params, &|| false)?;
         self.write(&json!({"jsonrpc": "2.0", "method": "notifications/initialized"}))

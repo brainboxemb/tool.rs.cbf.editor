@@ -5,8 +5,8 @@
 //! ---
 //! architecture: [ARCH-CAD-01]
 
-use cbf_remote::cad::{Built, Cad, Stopped};
-use cbf_remote::model::{Job, Run};
+use cbf_editor::cad::{Built, Cad, Stopped};
+use cbf_editor::model::{Job, Run};
 use serde_json::{Value, json};
 use std::path::PathBuf;
 use std::sync::{Arc, Mutex};
@@ -26,7 +26,7 @@ pub struct Pretend {
 impl Pretend {
     /// Start a run with the program that we test, and this CAD program.
     pub fn start(&self, job: Job, ready: impl FnOnce() + Send + 'static) -> Run {
-        let program = PathBuf::from(env!("CARGO_BIN_EXE_cbf-remote"));
+        let program = PathBuf::from(env!("CARGO_BIN_EXE_cbf-editor"));
         let cad = self.clone();
         Run::start_with(program, job, move || Ok(Box::new(cad)), ready)
     }

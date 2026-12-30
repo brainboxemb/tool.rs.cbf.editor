@@ -3,11 +3,11 @@
 //! ---
 //! architecture: [ARCH-WINDOW-01]
 
-use super::Action;
+use super::{Action, colors};
+use crate::api::Command;
 use crate::document::{Document, Documents};
 use eframe::egui::text::{CCursor, CCursorRange};
 use eframe::egui::{self, Align, Align2, Color32, FontId, Rect, TextStyle, Vec2};
-use egui_extras::syntax_highlighting::{CodeTheme, highlight};
 use egui_phosphor::regular as icons;
 use std::sync::Arc;
 
@@ -19,40 +19,41 @@ pub struct View {
 }
 
 /// Draw the editor.
-pub fn show(ui: &mut egui::Ui, documents: &mut Documents, view: &View) -> Option<Action> {
-    let mut action = None;
-    egui::CentralPanel::default().show(ui, |ui| {
+pub fn show(ui: &mut egui::Ui, documents: &Documents, view: &View) -> Vec<Action> {
+    let mut actions = Vec::new();
+    egui::CentralPanel::default().frame(colors::of(ui).paper()).show(ui, |ui| {
         if documents.all.is_empty() {
             ui.weak("Choose a model on the left, or start a new one.");
             return;
         }
-        action = tabs(ui, documents);
+        actions.extend(tabs(ui, documents));
         ui.separator();
         if let Some(document) = documents.active() {
             // Each file keeps its own place, cursor and undo.
-            ui.push_id(document.id, |ui| text(ui, document, view));
+            let typed = ui.push_id(document.id, |ui| text(ui, document, view));
+            actions.extend(typed.inner);
         }
     });
-    action
+    actions
 }
 
-fn tabs(ui: &mut egui::Ui, documents: &mut Documents) -> Option<Action> {
+fn tabs(ui: &mut egui::Ui, documents: &Documents) -> Option<Action> {
     let mut action = None;
-    let active = &mut documents.active;
     ui.horizontal_wrapped(|ui| {
         for (index, document) in documents.all.iter().enumerate() {
             let star = if document.is_changed() { " *" } else { "" };
             let name = format!("{}{star}", document.title());
-            let tab = ui.selectable_label(index == *active, name);
+            let tab = ui.selectable_label(index == documents.active, name);
             if tab.clicked() {
-                *active = index;
+                let file = document.id;
+                action = Some(Action::Do(Command::ShowModel { file, line: None }));
             }
             if let Some(path) = &document.path {
                 tab.on_hover_text(path.display().to_string());
             }
             let close = ui.small_button(icons::X).on_hover_text("Close this file");
             if close.clicked() {
-                action = Some(Action::Close(document.id));
+                action = Some(close_file(document.id));
             }
             ui.separator();
         }
@@ -60,16 +61,22 @@ fn tabs(ui: &mut egui::Ui, documents: &mut Documents) -> Option<Action> {
     action
 }
 
-fn text(ui: &mut egui::Ui, document: &mut Document, view: &View) {
+fn close_file(file: u64) -> Action {
+    Action::Do(Command::CloseModel { file, discard: false })
+}
+
+/// Draw the text. Typing changes a copy, and the command brings it to the session.
+fn text(ui: &mut egui::Ui, document: &Document, view: &View) -> Option<Action> {
+    let mut text = document.text.clone();
     let font = TextStyle::Monospace.resolve(ui.style());
     let digits = document.text.split('\n').count().to_string().len().max(3);
     let digit = ui.fonts_mut(|fonts| fonts.glyph_width(&font, '0'));
     let gutter = if view.line_numbers { digit * digits as f32 + 16.0 } else { 4.0 };
     // The margin must be in the frame. The editor ignores its own margin when it has a frame.
     let margin = egui::Margin { left: gutter as i8, ..egui::Margin::same(4) };
-    let theme = CodeTheme::from_memory(ui.ctx(), ui.style());
+    let colors = colors::of(ui);
     let mut layouter = |ui: &egui::Ui, text: &dyn egui::TextBuffer, _: f32| {
-        let mut job = highlight(ui.ctx(), ui.style(), &theme, text.as_str(), "py");
+        let mut job = colors.python(ui, text.as_str());
         // One line of the file is one line on the screen, so that the numbers are right.
         job.wrap.max_width = f32::INFINITY;
         ui.fonts_mut(|fonts| fonts.layout_job(job))
@@ -77,7 +84,7 @@ fn text(ui: &mut egui::Ui, document: &mut Document, view: &View) {
     let area = egui::ScrollArea::both().auto_shrink(false);
     area.show(ui, |ui| {
         let size = ui.available_size();
-        let mut output = egui::TextEdit::multiline(&mut document.text)
+        let mut output = egui::TextEdit::multiline(&mut text)
             .id_salt("text")
             .code_editor()
             .frame(egui::Frame::NONE.inner_margin(margin))
@@ -101,6 +108,10 @@ fn text(ui: &mut egui::Ui, document: &mut Document, view: &View) {
             output.response.response.request_focus();
         }
     });
+    (text != document.text).then(|| {
+        let (file, version) = (document.id, document.version());
+        Action::Do(Command::WriteModel { file, text, version })
+    })
 }
 
 /// Return the line to mark, as long as the text is still the text that was run.

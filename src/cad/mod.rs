@@ -9,6 +9,8 @@
 mod mitcad;
 mod solidcraft;
 
+use schemars::JsonSchema;
+use serde::Deserialize;
 use serde_json::Value;
 
 /// Says whether the user no longer wants to wait.
@@ -48,7 +50,8 @@ pub trait Cad: Send {
 }
 
 /// A CAD program that the user can choose.
-#[derive(Clone, Copy, Debug, Default, PartialEq)]
+#[derive(Clone, Copy, Debug, Default, Deserialize, JsonSchema, PartialEq)]
+#[serde(rename_all = "lowercase")]
 pub enum Program {
     #[default]
     SolidCraft,

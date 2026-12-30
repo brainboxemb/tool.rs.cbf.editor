@@ -37,7 +37,7 @@ fn main() {
         println!("cargo:rerun-if-changed=assets/icon.ico");
         let mut resource = winresource::WindowsResource::new();
         // The name and the version come from `Cargo.toml`.
-        resource.set_icon("assets/icon.ico").set("ProductName", "CBF Remote");
+        resource.set_icon("assets/icon.ico").set("ProductName", "CBF Editor");
         resource.compile().unwrap();
     }
 }

@@ -6,6 +6,7 @@
 //! ---
 //! architecture: [ARCH-BUILD-01]
 
+mod assistant;
 mod headers;
 mod open_program;
 mod pretend;

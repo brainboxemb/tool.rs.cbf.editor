@@ -4,7 +4,8 @@
 //! architecture: [ARCH-WINDOW-01, ARCH-FILES-01]
 
 use super::Action;
-use crate::document::Document;
+use crate::api::Command;
+use crate::session::{Refusal, Session};
 use eframe::egui;
 
 /// A text with a few answers. Every answer closes it.
@@ -19,27 +20,42 @@ impl Question {
         Self { text, answers }
     }
 
-    pub fn close(document: &Document) -> Self {
-        Self {
-            text: format!("{} is not saved. Close it anyway?", document.title()),
-            answers: vec![
-                ("Close without saving", Some(Action::Discard(document.id))),
-                ("Cancel", None),
-            ],
-        }
-    }
-
-    pub fn overwrite(document: &Document) -> Self {
-        Self {
-            text: format!(
-                "Another program changed {}. Saving throws away those changes.",
-                document.title()
-            ),
-            answers: vec![
-                ("Save my text", Some(Action::Overwrite)),
-                ("Save as another file…", Some(Action::SaveAs)),
-                ("Cancel", None),
-            ],
+    /// Ask what to do now, when the program refused something to keep the work of the user.
+    pub fn about(refusal: Refusal, session: &Session) -> Self {
+        let title = |file| {
+            let found = session.documents().all.iter().find(|document| document.id == file);
+            found.map(|document| document.title()).unwrap_or_default()
+        };
+        match refusal {
+            Refusal::NotSaved(file) => Self {
+                text: format!("{} is not saved. Close it anyway?", title(file)),
+                answers: vec![
+                    (
+                        "Close without saving",
+                        Some(Action::Do(Command::CloseModel { file, discard: true })),
+                    ),
+                    ("Cancel", None),
+                ],
+            },
+            Refusal::ChangedElsewhere(file) => Self {
+                text: format!(
+                    "Another program changed {}. Saving throws away those changes.",
+                    title(file)
+                ),
+                answers: vec![
+                    (
+                        "Save my text",
+                        Some(Action::Do(Command::SaveModel {
+                            file,
+                            path: None,
+                            overwrite: true,
+                        })),
+                    ),
+                    ("Save as another file…", Some(Action::SaveAs(file))),
+                    ("Cancel", None),
+                ],
+            },
+            other => Self::message(other.to_string()),
         }
     }
 
