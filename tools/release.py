@@ -50,6 +50,14 @@ def raised(version: str, kind: str) -> str:
     return f"{major}.{minor}.{patch + 1}"
 
 
+def counted(described: str) -> str:
+    """Turn v0.1.0-3-g1a2b3c4 into 0.2.0.dev3 (1a2b3c4), as the window shows it."""
+    release, merges, commit = described.removeprefix("v").rsplit("-", 2)
+    if merges == "0":
+        return release
+    return f"{raised(release, 'feature')}.dev{merges} ({commit.removeprefix('g')})"
+
+
 def newest(changelog: str) -> tuple[str, str] | None:
     """The number and the text of the first version below Unreleased, if there is one."""
     parts = re.split(r"(?m)^## (.+)\n", changelog)
@@ -96,8 +104,8 @@ def prepare(kind: str, cbf: str) -> None:
     cargo, lock = read("Cargo.toml"), read("Cargo.lock")
     version = raised(CARGO_TOML.search(cargo)[0], kind)
     take_cbf(cbf)
-    # Such as 0.2.0, or 0.2.0-3-g1a2b3c4 for the third merge after it.
-    inside = run("git", "describe", "--tags", "--match=v[0-9]*", folder=CBF)[1:]
+    described = ("git", "describe", "--tags", "--long", "--abbrev=7", "--match=v[0-9]*")
+    inside = counted(run(*described, folder=CBF))
     day = date.today().isoformat()
     write("CHANGELOG.md", with_version(read("CHANGELOG.md"), version, day, inside))
     write("Cargo.toml", CARGO_TOML.sub(version, cargo, count=1))

@@ -6,6 +6,9 @@ version says which CBF is inside; the
 
 ## Unreleased
 
+- A model can use the newest of CBF, such as `cbf.helpers` and a `Parameter` in a class. The editor of 0.1.1
+  said *No module named 'cbf.helpers'*.
+
 ## 0.1.1 - 2026-12-30
 
 With CBF 0.2.0 inside.
