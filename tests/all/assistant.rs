@@ -215,6 +215,8 @@ fn old_and_new_assistants_reach_the_window() {
 
     let (text, is_error) = assistant.tool("get_status", json!({}));
     assert!(text.contains("solidcraft") && !is_error, "{text}");
+    // Whoever writes a model must know which CBF it is for.
+    assert!(text.contains(cbf_editor::CBF_VERSION), "{text}");
     let (text, is_error) = assistant.tool("read_guide", Value::Null);
     assert!(text.starts_with("# Modeling guide") && !is_error);
     let (text, is_error) = assistant.tool("read_model", json!({"file": 99}));
