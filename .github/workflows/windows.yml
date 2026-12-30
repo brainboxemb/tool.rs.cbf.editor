@@ -1,5 +1,5 @@
-# Build and test the program that people download. A change in the documentation does not
-# change the program, so then this does not run.
+# Build and test the program that people download, and release it when the changelog has a new
+# version. A change in the documentation does not change the program, so then this does not run.
 name: Windows
 
 on:
@@ -50,3 +50,20 @@ jobs:
           name: cbf-editor-windows
           path: target/release/cbf-editor.exe
           if-no-files-found: error
+
+  release:
+    name: Release a new version
+    needs: windows
+    # Only after a merge. The program is the one that was tested above.
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    permissions:
+      actions: read
+      contents: write
+    steps:
+      - uses: actions/checkout@v7
+      - env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh run download "$GITHUB_RUN_ID" --name cbf-editor-windows --dir "$RUNNER_TEMP/program"
+          python3 tools/release.py publish "$RUNNER_TEMP/program/cbf-editor.exe"
