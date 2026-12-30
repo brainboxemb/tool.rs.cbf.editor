@@ -30,6 +30,9 @@ there.
 - **A model can use a shape of another model:** `import star_knob` finds `star_knob.py` beside it, or
   anywhere in the folder that you opened. For models in another place, see
   [A project with more folders](#a-project-with-more-folders).
+- **A folder can have one model with helpers.** In `star_knob`, the explorer shows only `star_knob.py`. A
+  `detailed.py` beside it is a helper: you can import it, and open it with *Open…*. Without a file
+  with the name of the folder, you see all models in it.
 - **A model is a Python file that uses `cbf` and makes `model`.** The explorer shows its
   title, or the first sentence of its explanation. The
   [modeling guide](https://github.com/brainboxemb/lib.py.cad.cbf/blob/main/docs/guide/modeling.md)
@@ -50,14 +53,18 @@ click the button with the folders above the explorer. That makes `proj.yml` in t
 opened. You can also write it yourself:
 
 ```yaml
-# The explorer shows the models in these folders.
+# Your own models. You see them in the explorer, to open and change them.
 model_folders:
   - models
 
-# A model can import from these folders too.
+# Models that yours only use. You do not see them in the explorer.
 import_paths:
   - ../catalog.cad.cbf/models
 ```
+
+For example, you work on `models/clamp/clamp.py`. That is in the explorer. It needs a knob of the
+catalog, so it says `import star_knob`. CBF finds `star_knob.py` with `import_paths`, and the other
+models of the catalog do not fill your explorer.
 
 Paths start at the file, and each list has at most 5 folders. When a name is in more folders, the
 first one wins: first `model_folders`, then `import_paths`. [Why it works like this](docs/architecture/project.md).

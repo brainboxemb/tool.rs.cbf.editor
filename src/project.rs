@@ -25,11 +25,12 @@ const NEW: &str = "\
 # Where CBF Editor finds models. A path starts at this file. A list has at most 5 folders.
 # When two folders have a model with the same name, an import gets the first one.
 
-# The models in these folders are in the explorer, and can import each other.
+# Your own models. You see them in the explorer, to open and change them.
 model_folders:
   - .
 
-# A model can import the models in these folders too, for example a catalog.
+# Models that yours only use, such as a catalog. You do not see them in the explorer.
+# With ../catalog.cad.cbf/models here, a model of yours can say: import star_knob
 import_paths: []
 ";
 

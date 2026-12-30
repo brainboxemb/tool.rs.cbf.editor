@@ -47,15 +47,18 @@ pub enum Command {
     /// takes the place of the old one, and a list that you leave out stays. A path starts in the
     /// open folder. When two folders have a model with the same name, an import gets the first.
     SetProject {
-        /// The folders with the models that `list_models` returns, at most 5. They can import
-        /// each other. Without a project file this is only the open folder, written as `.`.
+        /// The folders with the models of the user, at most 5. `list_models` returns these, and
+        /// they can import each other. Without a project file this is only the open folder, written as `.`.
         #[serde(default)]
         model_folders: Option<Vec<String>>,
-        /// More folders where a model can import from, at most 5, for example a catalog.
+        /// Folders with models that those only use, at most 5. With a catalog here, `import
+        /// star_knob` works. `list_models` leaves them out.
         #[serde(default)]
         import_paths: Option<Vec<String>>,
     },
     /// Look for the models of the open folder. Returns the title and the path of each.
+    /// In a folder `star_knob` with a `star_knob.py`, only that one is a model. The files beside it are
+    /// helpers, which `open_model` can open.
     #[schemars(extend("reads" = true))]
     ListModels {
         /// Only return models with this text in the title or the path.

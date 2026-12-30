@@ -48,7 +48,7 @@ pub fn show(
         .collapsible(false)
         .resizable(false)
         // With more folders than usual, the list scrolls.
-        .default_size([460.0, 330.0])
+        .default_size([460.0, 380.0])
         .vscroll(true)
         .pivot(egui::Align2::CENTER_CENTER)
         .default_pos(context.content_rect().center())
@@ -58,18 +58,18 @@ pub fn show(
                 ui.weak("Correct the file in another editor, and come back to this window.");
                 return;
             }
-            ui.strong("Models");
-            ui.weak("The explorer shows the models in these folders.");
+            ui.strong("Your models");
+            ui.weak("You see these in the explorer, to open and change them.");
             action = list(ui, session, List::Models);
             ui.add_space(8.0);
             ui.separator();
             ui.strong("Only to import");
-            ui.weak("A model can also import the models in these folders, for example a catalog. When a name is in more folders, the first one wins.");
+            ui.weak("You do not see these in the explorer, but your models can use them. For example, with the catalog here, a model can say: import star_knob");
             action = action.take().or(list(ui, session, List::ImportPaths));
             ui.add_space(8.0);
             ui.separator();
             let file = folder.join(FILE);
-            ui.weak(format!("This is in {}. A change makes that file when it is not there.", file.display()));
+            ui.weak(format!("When a name is in more folders, the first one wins. These lists are in {}. A change makes that file when it is not there.", file.display()));
         });
     action
 }

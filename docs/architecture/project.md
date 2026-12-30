@@ -21,9 +21,14 @@ import_paths:
   - ../catalog.cad.cbf/models
 ```
 
-- **`model_folders`** has the folders of the explorer. Without it, this is the whole folder.
-- **`import_paths`** has folders that a model can only import from. They stay out of the explorer,
-  or a large catalog would hide your own few models.
+| | `model_folders` | `import_paths` |
+| --- | --- | --- |
+| What is it | what you work on | what your models only use |
+| In the explorer | yes | no, or a large catalog would hide your own few models |
+| `import` finds it | yes | yes, after `model_folders` |
+| Example | `models/clamp/clamp.py`, which you are drawing | `star_knob.py` of the catalog, because the clamp says `import star_knob` |
+
+- **Without `model_folders`**, this is the whole folder. Without `import_paths`, there is nothing more.
 - **The order counts.** CBF looks beside the model, then in `model_folders`, then in `import_paths`. The first
   folder that has the name wins, so a new version in the workspace goes before the old one in the
   catalog. [How CBF looks for a file](https://github.com/brainboxemb/lib.py.cad.cbf/blob/main/docs/architecture/importing.md).
