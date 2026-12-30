@@ -9,7 +9,7 @@ import unittest
 from pathlib import Path
 from zipfile import ZipFile
 
-from release import newest, raised, with_version, zipped
+from release import counted, newest, raised, with_version, zipped
 
 CHANGELOG = """# Changelog
 
@@ -36,6 +36,11 @@ class Release(unittest.TestCase):
         self.assertEqual(version, "0.10.0")
         self.assertEqual(text, "With CBF 0.2.0 inside.\n\n- A new button.")
         self.assertIn("## Unreleased\n\n## 0.10.0 - 2027-01-05\n", changelog)
+
+    def test_the_cbf_inside(self):
+        """The release page and the window would name another CBF."""
+        self.assertEqual(counted("v0.2.0-0-gfd2ea0c"), "0.2.0")
+        self.assertEqual(counted("v0.2.0-2-gfd54289"), "0.3.0.dev2 (fd54289)")
 
     def test_nothing_to_release(self):
         """A merge without a version must not make a release."""
