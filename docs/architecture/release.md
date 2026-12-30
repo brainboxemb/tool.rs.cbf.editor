@@ -12,7 +12,7 @@ was only in a build on GitHub, which removes it after some time. Nobody could se
 be used.
 
 **Choice.** A release is a pull request, [as in CBF](https://github.com/brainboxemb/lib.py.cad.cbf/blob/main/tools/docs/release.md).
-The [README](../../README.md#make-a-new-version) has the steps.
+[CONTRIBUTING](../../CONTRIBUTING.md#make-a-new-version) has the steps.
 
 - **The button *New version* prepares it.** It moves `vendor/cbf`, raises the version in `Cargo.toml` and
   `Cargo.lock`, and gives *Unreleased* in the changelog that number. It never takes an older CBF.
