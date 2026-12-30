@@ -23,7 +23,7 @@ import warnings
 from importlib.util import spec_from_file_location
 from pathlib import Path
 
-ROOT = os.path.join(os.path.abspath(os.sep), "cbf-remote")
+ROOT = os.path.join(os.path.abspath(os.sep), "cbf-editor")
 """A folder that does not exist. CBF compares file names to know which code is its own."""
 
 

@@ -4,9 +4,9 @@
 //! architecture: [ARCH-COMMAND-01, ARCH-MCP-01]
 
 use crate::pretend::Pretend;
-use cbf_remote::api::mcp;
-use cbf_remote::api::port::{self, Port};
-use cbf_remote::session::{Session, Shared};
+use cbf_editor::api::mcp;
+use cbf_editor::api::port::{self, Port};
+use cbf_editor::session::{Session, Shared};
 use serde_json::{Value, json};
 use std::fs;
 use std::io::{BufRead, BufReader, Read, Write};
@@ -36,7 +36,7 @@ impl Open {
         let (control, models) =
             (tempfile::tempdir().unwrap(), tempfile::tempdir().unwrap());
         fs::write(models.path().join("hook.py"), BOX).unwrap();
-        let port = Port::open(control.path(), session.clone()).unwrap();
+        let port = Port::open(control.path(), session.clone(), 0).unwrap();
         let open = Self { session, control, models, _port: port };
         open.call("open_folder", json!({"folder": open.models.path()})).unwrap();
         open
@@ -64,9 +64,9 @@ struct Assistant {
 
 impl Assistant {
     fn start(control: &Path) -> Self {
-        let mut process = Command::new(env!("CARGO_BIN_EXE_cbf-remote"))
+        let mut process = Command::new(env!("CARGO_BIN_EXE_cbf-editor"))
             .arg(mcp::ARGUMENT)
-            .env("CBF_REMOTE_CONTROL_DIR", control)
+            .env("CBF_EDITOR_CONTROL_DIR", control)
             .stdin(Stdio::piped())
             .stdout(Stdio::piped())
             .spawn()
@@ -253,14 +253,14 @@ fn a_closed_window_gives_advice() {
     let mut assistant = Assistant::start(control.path());
     let (text, is_error) = assistant.tool("get_status", json!({}));
     assert!(
-        is_error && text.contains("start CBF Remote") && text.contains("robot"),
+        is_error && text.contains("start CBF Editor") && text.contains("settings"),
         "{text}"
     );
     // A window that crashed leaves a file with a port that nobody listens to.
     let old = control.path().join("1.json");
     fs::write(&old, json!({"port": 1, "token": "old"}).to_string()).unwrap();
     let session = Session::new(Box::new(|_, _| unreachable!()), Arc::new(|| ()));
-    let port = Port::open(control.path(), Shared::new(session)).unwrap();
+    let port = Port::open(control.path(), Shared::new(session), 0).unwrap();
     assert!(!assistant.tool("get_status", json!({})).1);
     drop(port);
     assert!(assistant.tool("get_status", json!({})).1);
@@ -290,4 +290,19 @@ fn a_stranger_gets_no_answer() {
         use std::os::unix::fs::PermissionsExt;
         assert_eq!(fs::metadata(&file).unwrap().permissions().mode() & 0o777, 0o600);
     }
+}
+
+/// The user can choose the port. A second window cannot have the same one, but must still work.
+#[test]
+fn a_port_that_is_in_use_gives_another() {
+    let folder = tempfile::tempdir().unwrap();
+    let open = |number| {
+        let session = Session::new(Box::new(|_, _| unreachable!()), Arc::new(|| ()));
+        Port::open(folder.path(), Shared::new(session), number).unwrap()
+    };
+    let first = open(0);
+    let number = first.number();
+    assert_ne!(open(number).number(), number);
+    drop(first);
+    assert_eq!(open(number).number(), number);
 }

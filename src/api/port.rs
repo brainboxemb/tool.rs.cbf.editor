@@ -23,8 +23,11 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::thread;
 use std::time::Duration;
 
-const NOT_OPEN: &str = "No open CBF Remote found. Ask the user to start CBF Remote, and to turn \
-     on \"Assistants may use this window\" under the robot at the right of its toolbar.";
+const NOT_OPEN: &str = "No open CBF Editor found. Ask the user to start CBF Editor, and to make \
+     it available to AI assistants in its settings, with the gear at the right of its toolbar.";
+
+/// The port when the user did not choose another one.
+pub const USUAL: u16 = 27979;
 
 /// A request with a whole model in it is still far smaller than this.
 const LARGEST: u64 = 16 * 1024 * 1024;
@@ -43,12 +46,15 @@ pub struct Port {
     address: SocketAddr,
     file: PathBuf,
     closed: Arc<AtomicBool>,
+    thread: Option<thread::JoinHandle<()>>,
 }
 
 impl Port {
-    /// Open a port for this session, and write in this folder how to reach it.
-    pub fn open(folder: &Path, session: Shared) -> io::Result<Self> {
-        let listener = TcpListener::bind((Ipv4Addr::LOCALHOST, 0))?;
+    /// Open a port for this session, and write in this folder how to reach it. When another window
+    /// or program has this number, or with 0, the system chooses one.
+    pub fn open(folder: &Path, session: Shared, number: u16) -> io::Result<Self> {
+        let listener = TcpListener::bind((Ipv4Addr::LOCALHOST, number))
+            .or_else(|_| TcpListener::bind((Ipv4Addr::LOCALHOST, 0)))?;
         let address = listener.local_addr()?;
         let mut secret = [0; 32];
         getrandom::fill(&mut secret).map_err(io::Error::other)?;
@@ -60,8 +66,8 @@ impl Port {
             &json!(Address { port: address.port(), token: token.clone() }),
         )?;
         let closed = Arc::new(AtomicBool::new(false));
-        let port = Self { address, file, closed: Arc::clone(&closed) };
-        thread::spawn(move || {
+        let mut port = Self { address, file, closed: Arc::clone(&closed), thread: None };
+        port.thread = Some(thread::spawn(move || {
             for stream in listener.incoming() {
                 if closed.load(Ordering::Acquire) {
                     return;
@@ -73,8 +79,12 @@ impl Port {
                     thread::spawn(move || serve(stream, &token, &session));
                 }
             }
-        });
+        }));
         Ok(port)
+    }
+
+    pub fn number(&self) -> u16 {
+        self.address.port()
     }
 }
 
@@ -83,7 +93,11 @@ impl Drop for Port {
         self.closed.store(true, Ordering::Release);
         let _ = fs::remove_file(&self.file);
         // The thread waits for a connection, so give it one to see that it must stop.
-        let _ = TcpStream::connect_timeout(&self.address, PATIENCE);
+        let woken = TcpStream::connect_timeout(&self.address, PATIENCE);
+        // Wait for its end, because the user can open the same number again at once.
+        if let Some(thread) = self.thread.take().filter(|_| woken.is_ok()) {
+            let _ = thread.join();
+        }
     }
 }
 
@@ -130,12 +144,12 @@ fn serve(stream: TcpStream, token: &str, session: &Shared) -> io::Result<()> {
 pub fn send(folder: &Path, command: &str, params: &Value) -> Result<Value, String> {
     let (stream, token) = find(folder).ok_or(NOT_OPEN)?;
     let request = json!({"token": token, "command": command, "params": params});
-    let lost = |error| format!("The connection to CBF Remote was lost: {error}.");
+    let lost = |error| format!("The connection to CBF Editor was lost: {error}.");
     (&stream).write_all(format!("{request}\n").as_bytes()).map_err(lost)?;
     let mut line = String::new();
     BufReader::new(&stream).read_line(&mut line).map_err(lost)?;
     let mut answer: Value = serde_json::from_str(&line)
-        .map_err(|_| "CBF Remote was closed before it gave an answer.")?;
+        .map_err(|_| "CBF Editor was closed before it gave an answer.")?;
     match answer["error"].as_str() {
         Some(error) => Err(error.into()),
         None => Ok(answer["result"].take()),

@@ -4,8 +4,9 @@
 //! architecture: [ARCH-WINDOW-01, ARCH-COMMAND-01, ARCH-EXPLORER-01, ARCH-FILES-01]
 
 use crate::pretend::Pretend;
-use cbf_remote::api::Command;
-use cbf_remote::window::Window;
+use cbf_editor::api::Command;
+use cbf_editor::api::assistants::Assistant;
+use cbf_editor::window::Window;
 use eframe::egui::{self, accesskit::Role};
 use egui_kittest::Harness;
 use egui_kittest::kittest::{Queryable, by};
@@ -249,28 +250,29 @@ fn the_user_and_an_assistant_share_the_window() {
     assert!(typed.contains("# mine") && !typed.contains("# yours"), "{typed}");
 }
 
-/// Nobody gets in, and no settings of another program change, before the user asks for it. Adding
-/// this program to Claude Desktop must also open the door, or Claude finds a window that refuses.
+/// Nobody gets in, and no settings of another program change, before the user asks for it.
+/// Connecting an assistant must also open the door, or it finds a window that refuses.
 #[test]
 fn assistants_come_in_only_when_the_user_wants() {
     let mut screen = Screen::new();
-    let (control, claude) = (tempfile::tempdir().unwrap(), tempfile::tempdir().unwrap());
-    let folders = vec![claude.path().to_owned()];
-    screen.harness.state_mut().listen(control.path().into(), folders);
-    screen.harness.run_steps(3);
+    let (control, other) = (tempfile::tempdir().unwrap(), tempfile::tempdir().unwrap());
+    let settings = other.path().join("claude_desktop_config.json");
+    let assistant = Assistant::claude_desktop(settings.clone());
+    let find = Box::new(move || vec![assistant.clone()]);
+    screen.harness.state_mut().listen(control.path().into(), find);
     let files = |folder: &tempfile::TempDir| fs::read_dir(folder.path()).unwrap().count();
-    screen.click(icons::ROBOT);
-    assert_eq!((files(&control), files(&claude)), (0, 0));
-    let check = |screen: &mut Screen, text| {
-        screen.harness.get_by_role_and_label(Role::CheckBox, text).click();
-        screen.harness.run_steps(3);
-    };
-    check(&mut screen, "Add to Claude Desktop");
-    assert_eq!((files(&control), files(&claude)), (1, 1));
-    let settings = claude.path().join("claude_desktop_config.json");
+    screen.click(icons::GEAR);
+    assert!(screen.shows("Not listening") && screen.shows("Not connected"));
+    assert_eq!((files(&control), files(&other)), (0, 0));
+    screen.click("Connect");
+    assert!(screen.shows("Listening on 127.0.0.1"));
+    assert_eq!((files(&control), files(&other)), (1, 1));
     assert!(fs::read_to_string(&settings).unwrap().contains("--mcp"));
-    check(&mut screen, "Add to Claude Desktop");
+    screen.click("Disconnect");
     assert!(!fs::read_to_string(&settings).unwrap().contains("--mcp"));
-    check(&mut screen, "Assistants may use this window");
+    let role = by().role(Role::CheckBox);
+    screen.harness.get(role).click();
+    screen.harness.run_steps(3);
+    assert!(screen.shows("Not listening"));
     assert_eq!(files(&control), 0);
 }

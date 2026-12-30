@@ -1,6 +1,6 @@
 # Architecture
 
-CBF Remote is an editor for CBF models, which it builds in a CAD program that is open. A person
+CBF Editor is an editor for CBF models, which it builds in a CAD program that is open. A person
 uses it with the mouse and the keyboard, and an AI assistant uses it through MCP. Both do the same
 things in the same window.
 
@@ -30,7 +30,7 @@ These decide when there is a choice. Each has a page that explains it.
          │ mouse, keyboard                    │ MCP
          ▼                                    ▼
 ┌─────────────────┐                  ┌─────────────────┐
-│     window      │                  │     api/mcp     │  cbf-remote --mcp
+│     window      │                  │     api/mcp     │  cbf-editor --mcp
 │ draws, and asks │                  │ passes calls on │  a process of its own
 └────────┬────────┘                  └────────┬────────┘
          │                                    │ api/port: this computer only

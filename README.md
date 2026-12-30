@@ -1,4 +1,4 @@
-# CBF Remote
+# CBF Editor
 
 Write [CBF](https://github.com/brainboxemb/lib.py.cad.cbf) models and see them in SolidCraft
 or MitCAD. It is one program: Python and CBF are inside it.
@@ -13,7 +13,7 @@ or MitCAD. It is one program: Python and CBF are inside it.
 ## Use it
 
 1. Open SolidCraft or MitCAD.
-2. Start `cbf-remote.exe`, and choose the folder with your models.
+2. Start `cbf-editor.exe`, and choose the folder with your models.
 3. Click a model in the explorer, choose SolidCraft or MitCAD, and press Run (F5).
 
 The model appears in a new tab of the CAD program. Below the editor you see the volume and
@@ -35,7 +35,7 @@ there.
   tells how to write one.
 
 **Get the program.** Every [Windows build on GitHub](../../actions/workflows/windows.yml) builds it. Open
-the newest green one and download `cbf-remote-windows`. Windows can warn about it, because the
+the newest green one and download `cbf-editor-windows`. Windows can warn about it, because the
 program is not signed.
 
 **Does it not find the CAD program?** The message in the window says what to do. In
@@ -49,28 +49,11 @@ that you have open, so you see what it does, and you can type in the same model.
 
 This is off until you turn it on.
 
-1. Start CBF Remote, and click the robot at the right of the toolbar.
-2. Choose *Add to Claude Desktop*, and restart Claude Desktop. This also turns on *Assistants may
-   use this window*.
-
-   For another assistant, only turn on *Assistants may use this window*, and let the assistant
-   start `cbf-remote.exe --mcp`. For Claude Code:
-
-   ```shell
-   claude mcp add cbf-remote -- C:\path\to\cbf-remote.exe --mcp
-   ```
-
-   Many others have a file with MCP servers:
-
-   ```json
-   {
-     "mcpServers": {
-       "cbf-remote": {"command": "C:\\path\\to\\cbf-remote.exe", "args": ["--mcp"]}
-     }
-   }
-   ```
-
-3. Keep CBF Remote open, and ask for something, such as "make the plate 5 mm thicker and build it".
+1. Start CBF Editor, and click the gear at the right of the toolbar.
+2. Choose *Connect* beside your assistant, and restart the assistant. This works for Claude
+   Desktop, Claude Code, Codex, Copilot CLI and VS Code. For another one, turn on *Make CBF Editor
+   available*, and copy the text under *Other assistants* to its MCP settings.
+3. Keep CBF Editor open, and ask for something, such as "make the plate 5 mm thicker and build it".
 
 Your text is safe: the assistant is refused when it would overwrite what you typed. But a model is
 a Python program, and the assistant can run one.
@@ -96,7 +79,7 @@ These tests need no CAD program. To also build models in the real windows, open 
 and name them. The tests open new designs there and leave some of them open.
 
 ```shell
-CBF_REMOTE_CAD=solidcraft,mitcad cargo test open_program
+CBF_EDITOR_CAD=solidcraft,mitcad cargo test open_program
 ```
 
 - [Architecture](docs/architecture.md): the parts, with a page for every choice.

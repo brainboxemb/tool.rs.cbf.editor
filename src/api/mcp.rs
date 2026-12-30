@@ -25,7 +25,7 @@ const OLDER: [&str; 4] = ["2025-11-25", "2025-06-18", "2025-03-26", "2024-11-05"
 const VERSION_FIELD: &str = "io.modelcontextprotocol/protocolVersion";
 const SERVER_FIELD: &str = "io.modelcontextprotocol/serverInfo";
 
-const INSTRUCTIONS: &str = "CBF Remote is an editor for CAD models in Python (CBF). It builds \
+const INSTRUCTIONS: &str = "CBF Editor is an editor for CAD models in Python (CBF). It builds \
      them in SolidCraft or MitCAD on this computer. The user sees the same window and can work in \
      it at the same time. Start with get_status, and read_guide before you write a model. Usual \
      order: open_model or new_model, write_model, run_model, look at the result, save_model.";
@@ -171,7 +171,7 @@ impl<W: Write, F: Fn(&str, &Value) -> Result<Value, String>> Server<W, F> {
 }
 
 fn server_info() -> Value {
-    json!({"name": "cbf-remote", "title": "CBF Remote", "version": env!("CARGO_PKG_VERSION")})
+    json!({"name": "cbf-editor", "title": "CBF Editor", "version": env!("CARGO_PKG_VERSION")})
 }
 
 fn tool(command: &Description) -> Value {

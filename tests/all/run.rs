@@ -4,8 +4,8 @@
 //! architecture: [ARCH-PROCESS-01, ARCH-PYTHON-01, ARCH-DESIGN-01, ARCH-STOP-01]
 
 use crate::pretend::Pretend;
-use cbf_remote::cad::Program;
-use cbf_remote::model::{Job, Report, Run};
+use cbf_editor::cad::Program;
+use cbf_editor::model::{Job, Report, Run};
 use std::fs;
 use std::path::PathBuf;
 use std::time::{Duration, Instant};
@@ -92,7 +92,7 @@ fn a_new_run_replaces_the_last_design() {
 /// Without an open CAD program, the user must read why nothing happens.
 #[test]
 fn a_missing_program_is_explained() {
-    let program = PathBuf::from(env!("CARGO_BIN_EXE_cbf-remote"));
+    let program = PathBuf::from(env!("CARGO_BIN_EXE_cbf-editor"));
     let connect = || Err("Start SolidCraft.".into());
     let report = Run::start_with(program, job(BOX), connect, || ()).wait();
     assert!(report.problem.unwrap().text.contains("Start SolidCraft."));
@@ -116,7 +116,7 @@ fn the_program_uses_only_its_own_python() {
     let text = format!("import cbf, json\nprint(cbf.__file__)\n{BOX}");
     let report = run(&Pretend::default(), &text);
     assert_eq!(report.problem, None);
-    assert!(report.output.contains("cbf-remote"), "{}", report.output);
+    assert!(report.output.contains("cbf-editor"), "{}", report.output);
 }
 
 /// A model can run forever by mistake. Stop must end it at once, or the user can only close

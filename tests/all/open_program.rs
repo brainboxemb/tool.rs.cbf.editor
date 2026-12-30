@@ -1,13 +1,13 @@
 //! Build models in the real window of a CAD program.
 //!
-//! These tests only run for the programs that are named in `CBF_REMOTE_CAD`, such as
-//! `CBF_REMOTE_CAD=solidcraft,mitcad`. The programs must be open.
+//! These tests only run for the programs that are named in `CBF_EDITOR_CAD`, such as
+//! `CBF_EDITOR_CAD=solidcraft,mitcad`. The programs must be open.
 //!
 //! ---
 //! architecture: [ARCH-CAD-01, ARCH-DESIGN-01, ARCH-SOLIDCRAFT-01, ARCH-MITCAD-01]
 
-use cbf_remote::cad::{Cad, Program};
-use cbf_remote::model::{Job, Report, Run};
+use cbf_editor::cad::{Cad, Program};
+use cbf_editor::model::{Job, Report, Run};
 use serde_json::{Value, json};
 use std::path::PathBuf;
 use std::sync::{Mutex, PoisonError};
@@ -15,14 +15,14 @@ use std::sync::{Mutex, PoisonError};
 const BOX: &str = "from cbf import Box\nmodel = Box(1, 2, 3)\n";
 
 fn wanted() -> Vec<Program> {
-    let names = std::env::var("CBF_REMOTE_CAD").unwrap_or_default();
+    let names = std::env::var("CBF_EDITOR_CAD").unwrap_or_default();
     let names = names.split(',').filter(|name| !name.is_empty());
     let program = |name| Program::from_backend(name).expect("a known CAD program");
     names.map(program).collect()
 }
 
 fn run(program: Program, path: PathBuf, text: String, last: Option<&Report>) -> Report {
-    let this = PathBuf::from(env!("CARGO_BIN_EXE_cbf-remote"));
+    let this = PathBuf::from(env!("CARGO_BIN_EXE_cbf-editor"));
     let previous = last.and_then(|report| report.built.clone());
     let (folder, unsaved) = Default::default();
     let job = Job { program, path, text, folder, unsaved, previous };

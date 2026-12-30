@@ -1,5 +1,5 @@
 [package]
-name = "cbf-remote"
+name = "cbf-editor"
 version = "0.8.0"
 description = "Write CBF models and see them in SolidCraft or MitCAD."
 edition = "2024"
@@ -11,7 +11,7 @@ publish = false
 doctest = false
 
 [[bin]]
-name = "cbf-remote"
+name = "cbf-editor"
 path = "src/main.rs"
 test = false
 
@@ -29,8 +29,9 @@ rustpython-stdlib = { version = "0.6.0", default-features = false, features = ["
 rustpython-vm = { version = "0.6.0", default-features = false, features = ["compiler", "encodings", "host_env", "importlib", "stdio"] }
 schemars = "1.2"
 serde = { version = "1", features = ["derive"] }
-# Keeps the order of the settings of Claude Desktop, when we add ourselves.
+# Keeps the order in the settings of an AI assistant, when we add ourselves.
 serde_json = { version = "1", features = ["preserve_order"] }
+toml_edit = "0.25"
 
 # Puts the icon and the version in the file that Windows shows.
 [target.'cfg(windows)'.build-dependencies]

@@ -6,19 +6,19 @@
 // Without this, Windows opens a black window behind ours.
 #![cfg_attr(windows, windows_subsystem = "windows")]
 
-use cbf_remote::api::{claude_desktop, mcp};
-use cbf_remote::model::{Run, worker};
-use cbf_remote::window::Window;
+use cbf_editor::api::{assistants, mcp};
+use cbf_editor::model::{Run, worker};
+use cbf_editor::window::Window;
 use eframe::{egui, icon_data};
 use std::path::PathBuf;
 
-const TITLE: &str = concat!("CBF Remote ", env!("CARGO_PKG_VERSION"));
+const TITLE: &str = concat!("CBF Editor ", env!("CARGO_PKG_VERSION"));
 
-const NAME: &str = "cbf-remote";
+const NAME: &str = "cbf-editor";
 
 /// Where an open window says how to reach it. The variable gives another place.
 fn control_folder() -> Option<PathBuf> {
-    match std::env::var_os("CBF_REMOTE_CONTROL_DIR") {
+    match std::env::var_os("CBF_EDITOR_CONTROL_DIR") {
         Some(folder) => Some(folder.into()),
         None => Some(eframe::storage_dir(NAME)?.join("control")),
     }
@@ -53,7 +53,7 @@ fn main() -> eframe::Result {
                 window.show_folder(folder);
             }
             if let Some(folder) = control_folder() {
-                window.listen(folder, claude_desktop::folders());
+                window.listen(folder, Box::new(assistants::find));
             }
             Ok(Box::new(window))
         }),

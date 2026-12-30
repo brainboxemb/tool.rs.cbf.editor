@@ -17,7 +17,7 @@ another Python on the computer can get in the way.
   programs.
 - Python ignores all settings and packages on the computer of the user.
 - CBF compares file names to know which code is its own. So its files get names in a folder
-  that does not exist, `/cbf-remote`.
+  that does not exist, `/cbf-editor`.
 
 **Other models.** A model can import another one by its file name. CBF looks beside the model, and then
 in the folder that is open in the explorer. So there is nothing to set here.
