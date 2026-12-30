@@ -29,7 +29,8 @@ rustpython-stdlib = { version = "0.6.0", default-features = false, features = ["
 rustpython-vm = { version = "0.6.0", default-features = false, features = ["compiler", "encodings", "host_env", "importlib", "stdio"] }
 schemars = "1.2"
 serde = { version = "1", features = ["derive"] }
-serde_json = "1"
+# Keeps the order of the settings of Claude Desktop, when we add ourselves.
+serde_json = { version = "1", features = ["preserve_order"] }
 
 # Puts the icon and the version in the file that Windows shows.
 [target.'cfg(windows)'.build-dependencies]

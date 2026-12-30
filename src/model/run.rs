@@ -365,7 +365,8 @@ fn read_output(mut stream: impl Read) -> String {
         let room = MOST_OUTPUT - kept.len();
         kept.extend_from_slice(&part[..count.min(room)]);
     }
-    String::from_utf8_lossy(&kept).into_owned()
+    // Python on Windows ends a line with two characters.
+    String::from_utf8_lossy(&kept).replace("\r\n", "\n")
 }
 
 #[cfg(test)]

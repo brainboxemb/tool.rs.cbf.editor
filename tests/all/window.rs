@@ -248,3 +248,29 @@ fn the_user_and_an_assistant_share_the_window() {
     let typed = screen.harness.get_by_role(Role::MultilineTextInput).value().unwrap();
     assert!(typed.contains("# mine") && !typed.contains("# yours"), "{typed}");
 }
+
+/// Nobody gets in, and no settings of another program change, before the user asks for it. Adding
+/// this program to Claude Desktop must also open the door, or Claude finds a window that refuses.
+#[test]
+fn assistants_come_in_only_when_the_user_wants() {
+    let mut screen = Screen::new();
+    let (control, claude) = (tempfile::tempdir().unwrap(), tempfile::tempdir().unwrap());
+    let folders = vec![claude.path().to_owned()];
+    screen.harness.state_mut().listen(control.path().into(), folders);
+    screen.harness.run_steps(3);
+    let files = |folder: &tempfile::TempDir| fs::read_dir(folder.path()).unwrap().count();
+    screen.click(icons::ROBOT);
+    assert_eq!((files(&control), files(&claude)), (0, 0));
+    let check = |screen: &mut Screen, text| {
+        screen.harness.get_by_role_and_label(Role::CheckBox, text).click();
+        screen.harness.run_steps(3);
+    };
+    check(&mut screen, "Add to Claude Desktop");
+    assert_eq!((files(&control), files(&claude)), (1, 1));
+    let settings = claude.path().join("claude_desktop_config.json");
+    assert!(fs::read_to_string(&settings).unwrap().contains("--mcp"));
+    check(&mut screen, "Add to Claude Desktop");
+    assert!(!fs::read_to_string(&settings).unwrap().contains("--mcp"));
+    check(&mut screen, "Assistants may use this window");
+    assert_eq!(files(&control), 0);
+}

@@ -23,8 +23,8 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::thread;
 use std::time::Duration;
 
-const NOT_OPEN: &str = "No open CBF Remote found. Ask the user to start CBF Remote, and to check \
-     that the button for AI assistants, at the right of its toolbar, is on.";
+const NOT_OPEN: &str = "No open CBF Remote found. Ask the user to start CBF Remote, and to turn \
+     on \"Assistants may use this window\" under the robot at the right of its toolbar.";
 
 /// A request with a whole model in it is still far smaller than this.
 const LARGEST: u64 = 16 * 1024 * 1024;

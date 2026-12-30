@@ -12,7 +12,7 @@ mod explorer;
 mod question;
 mod result;
 
-use crate::api::{Command, port::Port};
+use crate::api::{Command, claude_desktop, port::Port};
 use crate::cad::Program;
 use crate::session::{Refusal, Session, Shared, Start};
 use eframe::egui::{self, Key, KeyboardShortcut, Modifiers};
@@ -56,6 +56,8 @@ pub struct Window {
     /// Whether the user lets AI assistants use this window.
     assistants: bool,
     port: Option<Port>,
+    /// The folders with settings of Claude Desktop, if it is on this computer.
+    claude: Vec<PathBuf>,
     had_focus: bool,
     may_quit: bool,
 }
@@ -76,8 +78,9 @@ impl Window {
             line_numbers: stored(LINE_NUMBERS).as_deref() != Some("false"),
             result_view: result::View::default(),
             control: None,
-            assistants: stored(ASSISTANTS).as_deref() != Some("false"),
+            assistants: stored(ASSISTANTS).as_deref() == Some("true"),
             port: None,
+            claude: Vec::new(),
             had_focus: true,
             may_quit: false,
         };
@@ -102,9 +105,10 @@ impl Window {
         self.session.clone()
     }
 
-    /// Let AI assistants use this window, unless the user has turned that off. They find it with
-    /// a file in this folder.
-    pub fn listen(&mut self, control: PathBuf) {
+    /// Offer the user to let AI assistants in, and do it when that was on the last time. They find
+    /// the window with a file in `control`. `claude` has the settings of Claude Desktop.
+    pub fn listen(&mut self, control: PathBuf, claude: Vec<PathBuf>) {
+        self.claude = claude;
         self.control = Some(control);
         self.open_port();
     }
@@ -288,11 +292,7 @@ impl Window {
                     ui.toggle_value(&mut self.line_numbers, icons::LIST_NUMBERS)
                         .on_hover_text("Line numbers");
                     if self.control.is_some() {
-                        let robot = ui.toggle_value(&mut self.assistants, icons::ROBOT);
-                        let text = "AI assistants on this computer can use this window";
-                        if robot.on_hover_text(text).changed() {
-                            self.open_port();
-                        }
+                        self.assistants_menu(ui);
                     }
                 });
             });
@@ -301,6 +301,50 @@ impl Window {
             actions.push(Action::Do(Command::ChooseProgram { program }));
         }
         actions
+    }
+}
+
+impl Window {
+    /// What AI assistants may do. All of it is off until the user turns it on.
+    fn assistants_menu(&mut self, ui: &mut egui::Ui) {
+        let button = egui::Button::new(icons::ROBOT).selected(self.assistants);
+        let keep_open = egui::PopupCloseBehavior::CloseOnClickOutside;
+        let menu = egui::containers::menu::MenuButton::from_button(button)
+            .config(egui::containers::menu::MenuConfig::new().close_behavior(keep_open));
+        let (button, _) = menu.ui(ui, |ui| {
+            let text = "Assistants may use this window";
+            let allowed = ui.checkbox(&mut self.assistants, text);
+            if allowed
+                .on_hover_text("They can also run a model, which is a program")
+                .changed()
+            {
+                self.open_port();
+            }
+            if self.claude.is_empty() {
+                ui.weak("Claude Desktop was not found on this computer.");
+                return;
+            }
+            let Ok(program) = std::env::current_exe() else {
+                return;
+            };
+            let mut added = claude_desktop::has(&self.claude, &program);
+            let text = "Add to Claude Desktop";
+            let hint =
+                "Adds CBF Remote to the MCP servers in the settings of Claude Desktop";
+            if ui.checkbox(&mut added, text).on_hover_text(hint).changed() {
+                match claude_desktop::set(&self.claude, &program, added) {
+                    // Without access, Claude would find a closed door.
+                    Ok(()) if added && !self.assistants => {
+                        self.assistants = true;
+                        self.open_port();
+                    }
+                    Ok(()) => {}
+                    Err(error) => self.question = Some(Question::message(error)),
+                }
+            }
+            ui.weak("Restart Claude Desktop after a change.");
+        });
+        button.on_hover_text("AI assistants");
     }
 }
 

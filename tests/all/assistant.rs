@@ -252,7 +252,10 @@ fn a_closed_window_gives_advice() {
     let control = tempfile::tempdir().unwrap();
     let mut assistant = Assistant::start(control.path());
     let (text, is_error) = assistant.tool("get_status", json!({}));
-    assert!(is_error && text.contains("start CBF Remote"), "{text}");
+    assert!(
+        is_error && text.contains("start CBF Remote") && text.contains("robot"),
+        "{text}"
+    );
     // A window that crashed leaves a file with a port that nobody listens to.
     let old = control.path().join("1.json");
     fs::write(&old, json!({"port": 1, "token": "old"}).to_string()).unwrap();

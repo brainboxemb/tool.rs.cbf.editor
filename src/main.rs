@@ -6,7 +6,7 @@
 // Without this, Windows opens a black window behind ours.
 #![cfg_attr(windows, windows_subsystem = "windows")]
 
-use cbf_remote::api::mcp;
+use cbf_remote::api::{claude_desktop, mcp};
 use cbf_remote::model::{Run, worker};
 use cbf_remote::window::Window;
 use eframe::{egui, icon_data};
@@ -53,7 +53,7 @@ fn main() -> eframe::Result {
                 window.show_folder(folder);
             }
             if let Some(folder) = control_folder() {
-                window.listen(folder);
+                window.listen(folder, claude_desktop::folders());
             }
             Ok(Box::new(window))
         }),

@@ -24,7 +24,12 @@ assistant ──stdin/stdout──► cbf-remote --mcp ──port──► the o
   too, and whoever can run a model can do everything that the user can do.
 - **A script can use the port as well.** One line of JSON in, one line out;
   `src/api/port.rs` describes them.
-- **The user can turn it off** with the button at the right of the toolbar.
+- **It is off until the user turns it on**, under the robot at the right of the toolbar. Without
+  that there is no port at all. The window remembers the choice.
+- **Claude Desktop is a second choice in that menu.** Only then we add ourselves to its settings,
+  `claude_desktop_config.json`, and the same check mark takes us out. Everything else in that file
+  stays. The mark is on only when Claude starts this very file, so after moving the program you
+  set it again.
 - **Two kinds of MCP.** Since version 2026-07-28 every call stands alone. Older assistants start
   with `initialize`. The difference is small here, so we answer both.
 - **We wrote MCP ourselves.** We need five kinds of messages. A library would bring a second way

@@ -47,14 +47,20 @@ See [SolidCraft](docs/architecture/solidcraft.md) and [MitCAD](docs/architecture
 Everything that you can click, an AI assistant can do too, through MCP. It works in the window
 that you have open, so you see what it does, and you can type in the same model.
 
-1. Start CBF Remote, and keep it open.
-2. Tell your assistant to start `cbf-remote.exe --mcp`. For Claude Code:
+This is off until you turn it on.
+
+1. Start CBF Remote, and click the robot at the right of the toolbar.
+2. Choose *Add to Claude Desktop*, and restart Claude Desktop. This also turns on *Assistants may
+   use this window*.
+
+   For another assistant, only turn on *Assistants may use this window*, and let the assistant
+   start `cbf-remote.exe --mcp`. For Claude Code:
 
    ```shell
    claude mcp add cbf-remote -- C:\path\to\cbf-remote.exe --mcp
    ```
 
-   For Claude Desktop and many others, in the settings for MCP servers:
+   Many others have a file with MCP servers:
 
    ```json
    {
@@ -64,11 +70,10 @@ that you have open, so you see what it does, and you can type in the same model.
    }
    ```
 
-3. Ask for something, such as "make the plate 5 mm thicker and build it".
+3. Keep CBF Remote open, and ask for something, such as "make the plate 5 mm thicker and build it".
 
 Your text is safe: the assistant is refused when it would overwrite what you typed. But a model is
-a Python program, and the assistant can run one. Turn the button with the robot, at the right of
-the toolbar, off when you do not want that.
+a Python program, and the assistant can run one.
 
 ## Develop it
 

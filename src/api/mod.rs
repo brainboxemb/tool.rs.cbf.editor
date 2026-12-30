@@ -7,6 +7,7 @@
 //! ---
 //! architecture: [ARCH-COMMAND-01, ARCH-MCP-01]
 
+pub mod claude_desktop;
 pub mod mcp;
 pub mod port;
 
