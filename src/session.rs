@@ -374,6 +374,7 @@ impl Session {
     fn status(&self) -> Value {
         let front = self.documents.active().map(|document| document.id);
         json!({
+            "cbf_version": crate::CBF_VERSION,
             "folder": self.folder,
             "program": self.program.backend(),
             "files": self.documents.all.iter().map(describe).collect::<Vec<_>>(),

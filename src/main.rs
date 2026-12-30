@@ -12,7 +12,8 @@ use cbf_editor::window::Window;
 use eframe::{egui, icon_data};
 use std::path::PathBuf;
 
-const TITLE: &str = concat!("CBF Editor ", env!("CARGO_PKG_VERSION"));
+const TITLE: &str =
+    concat!("CBF Editor ", env!("CARGO_PKG_VERSION"), " with CBF of ", env!("CBF_VERSION"));
 
 const NAME: &str = "cbf-editor";
 

@@ -13,6 +13,9 @@ pub mod model;
 pub mod session;
 pub mod window;
 
+/// The CBF inside this program: the day and the number of its commit.
+pub const CBF_VERSION: &str = env!("CBF_VERSION");
+
 /// Start a program without a black window next to ours.
 #[cfg(windows)]
 fn hide_console(command: &mut std::process::Command) {

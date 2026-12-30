@@ -28,7 +28,7 @@ use std::path::PathBuf;
     deny_unknown_fields
 )]
 pub enum Command {
-    /// Show what is open: the folder, the files with their numbers, the chosen CAD program, and
+    /// Show the version of CBF and what is open: the folder, the files with their numbers, the chosen CAD program, and
     /// the file that is being built. Start here.
     #[schemars(extend("reads" = true))]
     GetStatus {},

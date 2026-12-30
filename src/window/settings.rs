@@ -91,7 +91,9 @@ impl Settings {
             .open(&mut is_open)
             .collapsible(false)
             .resizable(false)
-            .default_width(460.0)
+            .default_size([460.0, 710.0])
+            // The window of the program can be too low for all of it.
+            .vscroll(true)
             .pivot(egui::Align2::CENTER_CENTER)
             .default_pos(context.content_rect().center())
             .show(context, |ui| {
@@ -102,6 +104,9 @@ impl Settings {
                 ui.add_space(8.0);
                 ui.separator();
                 others(ui);
+                ui.add_space(8.0);
+                ui.separator();
+                about(ui);
             });
         self.is_open = is_open;
     }
@@ -193,6 +198,12 @@ impl Settings {
         }
         self.look();
     }
+}
+
+fn about(ui: &mut egui::Ui) {
+    ui.strong("About");
+    ui.label(concat!("CBF Editor ", env!("CARGO_PKG_VERSION")));
+    ui.label(format!("CBF of {}", crate::CBF_VERSION));
 }
 
 fn others(ui: &mut egui::Ui) {

@@ -15,6 +15,8 @@ another Python on the computer can get in the way.
 - `vendor/cbf` is a Git submodule: one fixed commit of CBF. `build.rs` puts its files in the
   program. To use a newer CBF, move the submodule and run all tests, also with the real CAD
   programs.
+- The title of the window, the settings and `get_status` show the day and the commit of this CBF.
+- A newer CBF is a small change: Cargo only compiles our own code again, and none of the libraries.
 - Python ignores all settings and packages on the computer of the user.
 - CBF compares file names to know which code is its own. So its files get names in a folder
   that does not exist, `/cbf-editor`.
