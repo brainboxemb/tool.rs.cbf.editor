@@ -1,7 +1,7 @@
 """Prepare a new version of CBF Editor, and release it.
 
-python tools/release.py prepare feature               0.9.1 becomes 0.10.0, with the newest release of CBF
-python tools/release.py prepare fix --cbf keep        0.9.1 becomes 0.9.2, with the same CBF
+python tools/release.py prepare feature               0.1.0 becomes 0.2.0, with the newest release of CBF
+python tools/release.py prepare fix --cbf keep        0.1.0 becomes 0.1.1, with the same CBF
 python tools/release.py check                         is the version the same everywhere?
 python tools/release.py publish cbf-editor.exe        only for GitHub: make the tag and the release
 
@@ -57,7 +57,7 @@ def newest(changelog: str) -> tuple[str, str] | None:
     if len(titles) == 1:
         return None
     if not (found := VERSION.fullmatch(titles[1])):
-        raise ValueError(f"CHANGELOG.md: write '{titles[1]}' as '0.10.0 - 2026-12-30'")
+        raise ValueError(f"CHANGELOG.md: write '{titles[1]}' as '0.1.0 - 2026-12-30'")
     return found[1], texts[1].strip()
 
 
