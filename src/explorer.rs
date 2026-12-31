@@ -120,22 +120,33 @@ fn read_model(path: PathBuf) -> Option<Model> {
         return None;
     }
     let text = fs::read_to_string(&path).ok()?;
-    is_model(&text).then(|| Model {
+    let project = project::beside(&path);
+    let is_model = names_model(&text)
+        && (imports_cbf(&text) || project.is_some() || has_folder_name(&path));
+    is_model.then(|| Model {
         title: title(&text).unwrap_or_else(|| name_of(&path)),
-        project: project::beside(&path),
+        project,
         path,
     })
 }
 
-/// A model file imports CBF, and names its final shape `model`.
-fn is_model(text: &str) -> bool {
-    let imports =
-        |line: &str| line.starts_with("from cbf") || line.starts_with("import cbf");
-    let names = |line: &str| {
+/// A variant can import only the file with the shape, and that one imports CBF. So this alone
+/// does not decide what a model is.
+fn imports_cbf(text: &str) -> bool {
+    text.lines().any(|line| line.starts_with("from cbf") || line.starts_with("import cbf"))
+}
+
+/// A model file names its final shape `model`.
+fn names_model(text: &str) -> bool {
+    text.lines().any(|line| {
         let rest = line.strip_prefix("model").unwrap_or_default().trim_start();
         rest.starts_with(':') || (rest.starts_with('=') && !rest.starts_with("=="))
-    };
-    text.lines().any(imports) && text.lines().any(names)
+    })
+}
+
+/// Whether this is a file such as `star_knob/star_knob.py`.
+fn has_folder_name(path: &Path) -> bool {
+    path.parent().and_then(Path::file_name) == path.file_stem()
 }
 
 /// Return the `title` of the header, or else the first line of the text above the model.
@@ -167,15 +178,47 @@ mod tests {
         }
     }
 
+    fn titles(folder: &Folder) -> Vec<&str> {
+        folder.models.iter().map(|model| model.title.as_str()).collect()
+    }
+
     /// A folder also holds tests and tools. Only files that give a shape are shown, so that a
     /// click on a line in the explorer always gives something to run.
     #[test]
     fn only_models_are_found() {
-        assert!(is_model(PLATE));
-        assert!(is_model("import cbf\nmodel: cbf.Solid = cbf.Box(1, 2, 3)"));
-        assert!(!is_model("from cbf import Box\nmodels = [Box(1, 2, 3)]"));
-        assert!(!is_model("from cbf import Box\nmodel == 3"));
-        assert!(!is_model("model = 3"));
+        let place = tempfile::tempdir().unwrap();
+        write(
+            place.path(),
+            &[
+                ("a.py", PLATE),
+                ("b.py", "import cbf\nmodel: cbf.Solid = cbf.Box(1, 2, 3)"),
+                ("list.py", "from cbf import Box\nmodels = [Box(1, 2, 3)]"),
+                ("compare.py", "from cbf import Box\nmodel == 3"),
+                ("number.py", "model = 3"),
+            ],
+        );
+        assert_eq!(titles(&Folder::scan(place.path())), ["A plate", "b.py"]);
+    }
+
+    /// A variant imports the file with the shape, and not CBF. It was left out without a word.
+    #[test]
+    fn a_model_can_use_cbf_through_another_file() {
+        const VARIANT: &str = "from hook import Hook\nmodel = Hook(tube=\"rail\")\n";
+        let place = tempfile::tempdir().unwrap();
+        write(
+            place.path(),
+            &[
+                ("hook_rail/hook_rail.py", VARIANT),
+                ("hook_rail/proj.yml", "import_paths:\n  - ../hook\n"),
+                ("named/named.py", VARIANT),
+                ("other/variant.py", VARIANT),
+                ("other/proj.yml", "import_paths:\n  - ../hook\n"),
+                ("tests/test_hook.py", VARIANT),
+                ("shape/shape.py", "from hook import Hook\n"),
+            ],
+        );
+        let found = Folder::scan(place.path());
+        assert_eq!(titles(&found), ["hook_rail.py", "named.py", "variant.py"]);
     }
 
     /// The catalog gives a model a title in its header. The examples of CBF only have a

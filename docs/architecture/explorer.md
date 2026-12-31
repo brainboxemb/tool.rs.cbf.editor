@@ -12,7 +12,9 @@ proven_by: [src/explorer.rs, tests/all/window.rs]
 
 **Choice.** The explorer shows only model files, by their title.
 
-- **A model** is a Python file that imports `cbf` and gives a value to `model`. We only read
+- **A model** is a Python file that gives a value to `model`, and that imports `cbf`, has the name of its
+  folder, or has a `proj.yml` beside it. The last two are for a variant such as
+  `model = EdgeCoupler(tube="rail")`, which imports only the file with the shape. We only read
   the text. Running every file to find out would be slow, and not safe.
 - **Its title** is `title` in the header, as in the catalog. Without that it is the first line
   of the text at the top, and otherwise the file name.
