@@ -6,6 +6,10 @@ version says which CBF is inside; the
 
 ## Unreleased
 
+## 0.2.2 - 2026-12-31
+
+With CBF 0.3.0.dev6 (36eb2e3) inside.
+
 - The explorer also shows a model that does not import `cbf` itself, such as a variant with only
   `from edge_coupler import EdgeCoupler`. It left those out.
 
