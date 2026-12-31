@@ -136,12 +136,24 @@ fn imports_cbf(text: &str) -> bool {
     text.lines().any(|line| line.starts_with("from cbf") || line.starts_with("import cbf"))
 }
 
-/// A model file names its final shape `model`.
+/// A model file names its final shape `model`, as `model = ...` or `with ... as model:`. A line
+/// that is indented is in a function or a block, and does not count.
 fn names_model(text: &str) -> bool {
     text.lines().any(|line| {
         let rest = line.strip_prefix("model").unwrap_or_default().trim_start();
-        rest.starts_with(':') || (rest.starts_with('=') && !rest.starts_with("=="))
+        rest.starts_with(':')
+            || (rest.starts_with('=') && !rest.starts_with("=="))
+            || names_model_in_with(line)
     })
+}
+
+/// The `with` can be on a line above, and then this one starts with the closing bracket.
+fn names_model_in_with(line: &str) -> bool {
+    (line.starts_with("with ") || line.starts_with(')'))
+        && line
+            .split(" as model")
+            .skip(1)
+            .any(|rest| rest.trim_start().starts_with([':', ',']))
 }
 
 /// Whether this is a file such as `star_knob/star_knob.py`.
@@ -192,12 +204,31 @@ mod tests {
             &[
                 ("a.py", PLATE),
                 ("b.py", "import cbf\nmodel: cbf.Solid = cbf.Box(1, 2, 3)"),
+                (
+                    "with.py",
+                    "from cbf import Component\nwith Component(\"C\") as model:  # c\n",
+                ),
+                (
+                    "long.py",
+                    "from cbf import Component\nwith Component(\n    \"D\",\n) as model:\n",
+                ),
+                (
+                    "inside.py",
+                    "from cbf import Component\ndef f():\n    with Component(\"E\") as model:\n",
+                ),
+                (
+                    "models.py",
+                    "from cbf import Component\nwith Component(\"F\") as models:\n",
+                ),
                 ("list.py", "from cbf import Box\nmodels = [Box(1, 2, 3)]"),
                 ("compare.py", "from cbf import Box\nmodel == 3"),
                 ("number.py", "model = 3"),
             ],
         );
-        assert_eq!(titles(&Folder::scan(place.path())), ["A plate", "b.py"]);
+        assert_eq!(
+            titles(&Folder::scan(place.path())),
+            ["A plate", "b.py", "long.py", "with.py"]
+        );
     }
 
     /// A variant imports the file with the shape, and not CBF. It was left out without a word.

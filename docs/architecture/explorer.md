@@ -12,7 +12,8 @@ proven_by: [src/explorer.rs, tests/all/window.rs]
 
 **Choice.** The explorer shows only model files, by their title.
 
-- **A model** is a Python file that gives a value to `model`, and that imports `cbf`, has the name of its
+- **A model** is a Python file that names its shape `model`, as `model = ...` or
+  `with Component("Table") as model:`, and that imports `cbf`, has the name of its
   folder, or has a `proj.yml` beside it. The last two are for a variant such as
   `model = EdgeCoupler(tube="rail")`, which imports only the file with the shape. We only read
   the text. Running every file to find out would be slow, and not safe.
